@@ -12,12 +12,13 @@ namespace Posegraph.Lighting;
 /// AimYaw / AimPitch：灯头偏离「对准脸」的角度（度，左右 / 上下；0 = 正对着脸），在游戏里用旋转手柄调。
 /// Effect：动态灯效（见 LightEffect），EffectSpeed 快慢倍数，EffectAmount 幅度 0～1。
 /// Id：这盏灯在当前这套里的编号（套用方案、加灯时给，见 LightingService），「恢复原样」按它找回这盏灯原来的样子。
+/// Gobo：遮罩片（游戏贴图路径或 custom:文件名，见 Gobos、CustomGobos；只有聚光、面光投图案），GoboFx：遮罩片（光路中间的片子）放哪、多大、怎么转、反色、叠加…（null 为没加工；见 GoboFx，调它不改灯本身）。
 /// </summary>
 public sealed record LightSpec(
     string Name, LightKind Kind, float Azimuth, float Elevation, float Distance, float Kelvin = 5500f, float Power = 1f,
     float SpotAngle = 45f, float Softness = 10f, bool Shadows = false, float Falloff = 1f, float[]? Rgb = null,
     float AimYaw = 0f, float AimPitch = 0f, LightEffect Effect = LightEffect.None, float EffectSpeed = 1f, float EffectAmount = 0.5f,
-    string? Id = null);
+    string? Id = null, string? Gobo = null, GoboFx? GoboFx = null);
 
 /// <summary>「添加灯」里的一种灯：名字、说明、摆法（方位、仰角这些同 LightSpec，相对脸和镜头）。</summary>
 public sealed record LightPreset(string Name, string Description, LightSpec Spec);
@@ -394,12 +395,21 @@ public static class LightRigs
             // 范围大时灯拉远了：按平方衰减补回来，脸上的亮度和照脸时差不多
             var color = (l.Rgb is { Length: 3 } rgb ? new Vector3(rgb[0], rgb[1], rgb[2]) : KelvinToRgb(l.Kelvin + tweaks.Warmth))
                         * (BaseBrightness * l.Power * tweaks.Brightness * gain * subject.DistanceScale * subject.DistanceScale);
-            // 光斑至少罩住要照的范围（照脸时几乎不影响，照全身时窄光会被放宽）
+            // 光斑至少罩住要照的范围（照脸时几乎不影响，照全身时窄光会被放宽）。遮罩片是光路里按米摆的片子，光斑放宽不改图案在人身上的大小
             var angle = l.Kind == LightKind.Point ? l.SpotAngle
                 : MathF.Max(l.SpotAngle, 2 * MathF.Atan(subject.Reach * 1.1f / distance) * 180f / MathF.PI);
             var range = tight ? MathF.Max(distance + subject.Reach * 2f + 0.5f, 2.5f) : MathF.Max(distance * 2.5f + 2f, 5f);
-            result.Add(new LightState(l.Kind, position, LookRotation(Aim(subject.Center - position, l.AimYaw, l.AimPitch)), color,
-                                      range, angle, l.Softness, l.Shadows, l.Falloff));
+            var rotation = LookRotation(Aim(subject.Center - position, l.AimYaw, l.AimPitch));
+            var gobo = l.Kind == LightKind.Point ? null : l.Gobo;
+            var beam = 0f;
+            if (gobo is not null)
+            {
+                // 光锥在人那里的半宽：沿灯轴到人（过 Center、垂直灯轴的平面）的距离 × tan(半角)
+                var depth = MathF.Max(Vector3.Dot(subject.Center - position, Vector3.Transform(Vector3.UnitZ, rotation)), 0.2f * subject.Scale);
+                beam = depth * MathF.Tan(MathF.Min(angle, 170f) / 2 * MathF.PI / 180f);
+            }
+            result.Add(new LightState(l.Kind, position, rotation, color, range, angle, l.Softness, l.Shadows, l.Falloff,
+                                      gobo, gobo is null ? null : l.GoboFx, beam));
         }
         return result;
     }

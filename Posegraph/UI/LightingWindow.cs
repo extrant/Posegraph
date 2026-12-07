@@ -83,6 +83,9 @@ public sealed class LightingWindow : Window
     /// <summary>3D 布光窗口（Plugin 接上），点「3D 布光」展开 / 收起。</summary>
     public Window? SceneWindow { get; set; }
 
+    /// <summary>遮罩片窗口（Plugin 接上）：遮罩片下拉框旁边的按钮打开。</summary>
+    public GoboWindow? GoboWindow { get; set; }
+
     /// <summary>窗口的位置和大小（3D 布光窗口贴在它右边）。</summary>
     public Vector2 WindowPos { get; private set; }
 
@@ -411,7 +414,7 @@ public sealed class LightingWindow : Window
         var fill = t.Fill;
         var changed = false;
         changed |= Slider(Loc.T("整体亮度"), ref brightness, 0.1f, 3f, "%.2f", reset: d.Brightness);
-        changed |= Slider(Loc.T("冷暖"), ref warmth, -2500f, 2500f, warmth >= 0 ? "+%.0f K" : "%.0f K", Loc.T("负值更暖、正值更冷（加在每盏灯的色温上）"), d.Warmth);
+        changed |= Slider(Loc.T("冷暖"), ref warmth, -2500f, 2500f, warmth >= 0 ? "+%.0f K" : "%.0f K", Loc.T("负值更暖、正值更冷（加在每盏灯的色温上；自选颜色的灯不受影响）"), d.Warmth);
         changed |= Slider(Loc.T("灯距"), ref distance, 0.5f, 2.5f, "×%.2f", Loc.T("所有灯离脸的距离倍数：近了光更硬更集中"), d.Distance);
         changed |= Slider(Loc.T("补光##fillScale"), ref fill, 0f, 1.5f, "×%.2f",
                           Loc.T("补光（主光以外、在脸前面的灯）的亮度倍数：小了光比更大、更有立体感；场景本身已经很亮时调小"), d.Fill);
@@ -466,12 +469,14 @@ public sealed class LightingWindow : Window
             var el = l.Elevation;
             var dist = l.Distance;
             var kelvin = l.Kelvin;
+            var rgb = l.Rgb;
             var power = l.Power;
             var angle = l.SpotAngle;
             var soft = l.Softness;
             var shadows = l.Shadows;
             var aimYaw = l.AimYaw;
             var aimPitch = l.AimPitch;
+            var gobo = l.Gobo;
             var kind = (int)l.Kind - (int)LightKind.Point;
             var effect = (int)l.Effect;
             var speed = l.EffectSpeed;
@@ -485,14 +490,14 @@ public sealed class LightingWindow : Window
             c |= Slider(Loc.T("仰角"), ref el, -60f, 85f, "%.0f°", Loc.T("正值从上往下照，负值从下往上"));
             c |= Slider(Loc.T("距离"), ref dist, 0.2f, 8f, "%.2f m");
             c |= Slider(Loc.T("亮度"), ref power, 0f, 3f, "%.2f");
-            if (l.Rgb is null)
-                c |= Slider(Loc.T("色温"), ref kelvin, 1500f, 12000f, "%.0f K");
+            c |= DrawLightColor(l.Id ?? i.ToString(), ref kelvin, ref rgb);
             if (kind != 0)
             {
                 c |= Slider(Loc.T("光斑角度"), ref angle, 5f, 120f, "%.0f°");
                 c |= Slider(Loc.T("边缘柔和"), ref soft, 0f, 60f, "%.0f°");
                 c |= Slider(Loc.T("灯头左右"), ref aimYaw, -90f, 90f, "%.0f°", Loc.T("灯头偏离「对准脸」的角度（3D 视图里拖菱形点也是改这个）。右键归零"), 0f);
                 c |= Slider(Loc.T("灯头上下"), ref aimPitch, -90f, 90f, "%.0f°", Loc.T("正值往上偏。右键归零"), 0f);
+                c |= DrawGobo(i, l.GoboFx, ref gobo);
             }
             ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
             c |= Discrete(ImGui.Combo(Loc.T("动态"), ref effect, [Loc.T("无"), Loc.T("闪烁"), Loc.T("呼吸"), Loc.T("环绕"), Loc.T("变色")], 5));
@@ -508,9 +513,9 @@ public sealed class LightingWindow : Window
             {
                 _service.Lights[i] = l with
                 {
-                    Kind = (LightKind)(kind + (int)LightKind.Point), Azimuth = az, Elevation = el, Distance = dist, Kelvin = kelvin,
+                    Kind = (LightKind)(kind + (int)LightKind.Point), Azimuth = az, Elevation = el, Distance = dist, Kelvin = kelvin, Rgb = rgb,
                     Power = power, SpotAngle = angle, Softness = soft, Shadows = shadows, AimYaw = aimYaw, AimPitch = aimPitch,
-                    Effect = (LightEffect)effect, EffectSpeed = speed, EffectAmount = amount,
+                    Effect = (LightEffect)effect, EffectSpeed = speed, EffectAmount = amount, Gobo = gobo,
                 };
                 _service.SelectedLight = i;
                 changed = true;
@@ -531,6 +536,163 @@ public sealed class LightingWindow : Window
                 SetStatus(Loc.F("已存成「{0}」：换地图、换站位都能直接用；「整套恢复原样」之后回到存的这一份", _saveName.Trim()), Green);
                 _saveName = "";
             }
+    }
+
+    /// <summary>「自选颜色」下面那排常用色（线性 RGB，同 LightSpec.Rgb）。</summary>
+    private static readonly (string Name, float[] Rgb)[] ColorSwatches =
+    [
+        ("洋红", [1f, 0.15f, 0.75f]),
+        ("青色", [0.1f, 0.85f, 1f]),
+        ("紫色", [0.45f, 0.12f, 1f]),
+        ("火橙", [1f, 0.35f, 0.05f]),
+        ("月蓝", [0.25f, 0.45f, 1f]),
+        ("翠绿", [0.15f, 1f, 0.3f]),
+        ("暖黄", [1f, 0.75f, 0.25f]),
+    ];
+
+    /// <summary>
+    /// 一盏灯的颜色：「色温」（暖白到冷白的自然光，整体「冷暖」对它有效）或「自选颜色」（任意颜色，霓虹、魔法光）。
+    /// 自选颜色用取色器：界面显示 sRGB，存进 LightSpec.Rgb 的是线性 RGB（和色温、照片颜色同一个约定），不归一化——选暗色灯就暗。
+    /// 色温换成自选时从当前色温的颜色开始，不会突然变色。连续拖取色器按 key 合成一步撤销。
+    /// </summary>
+    private bool DrawLightColor(string key, ref float kelvin, ref float[]? rgb)
+    {
+        var changed = false;
+        var mode = rgb is { Length: 3 } ? 1 : 0;
+        ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
+        if (Discrete(ImGui.Combo(Loc.T("颜色##lightColor"), ref mode, [Loc.T("色温"), Loc.T("自选颜色")], 2)))
+        {
+            if (mode == 1 && rgb is not { Length: 3 })
+            {
+                var k = LightRigs.KelvinToRgb(kelvin);
+                rgb = [k.X, k.Y, k.Z];
+            }
+            else if (mode == 0) rgb = null;
+            changed = true;
+        }
+        Tip(Loc.T("色温：暖白到冷白的自然光，整体「冷暖」对它有效\n自选颜色：任意颜色（霓虹、魔法光），点色块打开取色器；不受「冷暖」影响"));
+        ImGui.SameLine();
+        if (rgb is not { Length: 3 } c)
+            return changed | Slider(Loc.T("色温"), ref kelvin, 1500f, 12000f, "%.0f K");
+
+        var shown = new Vector3(Gamma(c[0]), Gamma(c[1]), Gamma(c[2]));
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
+        if (ImGui.ColorEdit3("##lightRgb", ref shown, ImGuiColorEditFlags.PickerHueWheel | ImGuiColorEditFlags.InputRgb))
+        {
+            _service.Checkpoint("color" + key);
+            rgb = [Linear(shown.X), Linear(shown.Y), Linear(shown.Z)];
+            changed = true;
+        }
+        // 常用色：点一下换上
+        var size = new Vector2(ImGui.GetFrameHeight());
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(Loc.T("常用色："));
+        foreach (var (name, swatch) in ColorSwatches)
+        {
+            ImGui.SameLine();
+            if (ImGui.ColorButton("##swatch" + name, new Vector4(Gamma(swatch[0]), Gamma(swatch[1]), Gamma(swatch[2]), 1),
+                                  ImGuiColorEditFlags.NoTooltip, size))
+            {
+                _service.Checkpoint();
+                rgb = [.. swatch];
+                changed = true;
+            }
+            Tip(Loc.T(name));
+        }
+        return changed;
+    }
+
+    private static float Linear(float srgb) => MathF.Pow(Math.Clamp(srgb, 0f, 1f), 2.2f);
+
+    private string _goboPath = "";   // 遮罩片菜单里手填的游戏贴图路径
+
+    /// <summary>
+    /// 遮罩片（实验）：聚光 / 面光透过一张游戏贴图投出图案（窗框、彩绘玻璃、光斑，见 Gobos）。
+    /// 下拉菜单按分组列出，最下面能手填游戏里别的贴图路径。片子放哪、多大、怎么转在遮罩片窗口里调。
+    /// 用不了时整个禁用；贴图加载失败时在下面提示。左边的按钮打开 / 关上遮罩片窗口（套到这盏灯）。
+    /// </summary>
+    private bool DrawGobo(int light, GoboFx? fx, ref string? gobo)
+    {
+        var changed = false;
+        var available = _service.GoboAvailable;
+        var custom = _service.Custom;
+        var preview = gobo is null ? Loc.T("无") : Gobos.DisplayName(gobo) + (fx is null ? "" : Loc.T("（调整过）"));
+        var label = Loc.T("遮罩片（实验）");
+        if (ImGuiComponents.IconButton("##gobos", FontAwesomeIcon.Images) && GoboWindow is { } window)
+        {
+            // 已经开着、套的也是这盏灯：关上；否则套到这盏灯并打开
+            if (window.IsOpen && _service.SelectedLight == light) window.IsOpen = false;
+            else
+            {
+                _service.SelectedLight = light;
+                window.IsOpen = true;
+                window.BringToFront();
+            }
+        }
+        Tip(Loc.T("打开 / 关上遮罩片窗口：看着缩略图挑图案，调片子在光路里的位置、大小、旋转，叠图，也能用自己的图片"));
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X * 2);
+        using (ImRaii.Disabled(!available))
+        {
+            if (ImGui.BeginCombo(label, preview, ImGuiComboFlags.HeightLarge))
+            {
+                if (ImGui.Selectable(Loc.T("无") + "##noGobo", gobo is null) && gobo is not null)
+                {
+                    _service.Checkpoint();
+                    gobo = null;
+                    changed = true;
+                }
+                if (custom?.List() is { Count: > 0 } files)
+                {
+                    ImGui.Spacing();
+                    ImGui.TextDisabled(Loc.T("自定义图片"));
+                    foreach (var file in files)
+                    {
+                        var id = CustomGobos.IdOf(file);
+                        if (ImGui.Selectable(Path.GetFileNameWithoutExtension(file) + "##" + id, gobo == id) && gobo != id)
+                        {
+                            _service.Checkpoint();
+                            gobo = id;
+                            changed = true;
+                        }
+                    }
+                }
+                foreach (var group in Gobos.Groups)
+                {
+                    ImGui.Spacing();
+                    ImGui.TextDisabled(Loc.T(group));
+                    foreach (var preset in Gobos.All.Where(g => g.Group == group))
+                        if (ImGui.Selectable(Loc.T(preset.Name) + "##" + preset.Path, gobo == preset.Path) && gobo != preset.Path)
+                        {
+                            _service.Checkpoint();
+                            gobo = preset.Path;
+                            changed = true;
+                        }
+                }
+                ImGui.Spacing();
+                ImGui.TextDisabled(Loc.T("其他游戏贴图"));
+                ImGui.SetNextItemWidth(260 * ImGuiHelpers.GlobalScale);
+                ImGui.InputTextWithHint("##goboPath", "bg/…/texture/…_i.tex", ref _goboPath, 260);
+                ImGui.SameLine();
+                var path = _goboPath.Trim().Replace('\\', '/');
+                using (ImRaii.Disabled(!path.EndsWith(".tex", StringComparison.OrdinalIgnoreCase)))
+                    if (ImGui.Button(Loc.T("用这张")))
+                    {
+                        _service.Checkpoint();
+                        gobo = path;
+                        changed = true;
+                        ImGui.CloseCurrentPopup();
+                    }
+                ImGui.EndCombo();
+            }
+        }
+        Tip(available
+                ? Loc.T("在光路中间放一块带图案的片子，投出窗框、百叶、彩绘玻璃、树影光斑。只有聚光、面光有；\n片子放哪、多大、怎么转在遮罩片窗口（左边的按钮）里调，不改灯本身。彩绘玻璃配白光最能看出颜色")
+                : Loc.T("这里用不了遮罩片"));
+        if (gobo is null) return changed;
+        if (_service.GoboError(gobo, fx) is { } error)
+            ImGui.TextColored(Yellow, error);
+        return changed;
     }
 
     /// <summary>点一下就改完的控件（下拉框、勾选框）：改了先记一步撤销。</summary>
@@ -677,9 +839,21 @@ public sealed class LightingWindow : Window
             ImGui.SameLine();
             var rgb = color.Rgb is { Length: 3 } c ? new Vector3(c[0], c[1], c[2]) : LightRigs.KelvinToRgb(color.Kelvin);
             var shown = new Vector4(Gamma(rgb.X), Gamma(rgb.Y), Gamma(rgb.Z), 1);
-            ImGui.ColorButton("##sw" + name, shown, ImGuiColorEditFlags.NoTooltip, size);
+            var selected = _service.SelectedLight is { } sel && sel < _service.Lights.Count ? sel : (int?)null;
+            if (ImGui.ColorButton("##sw" + name, shown, ImGuiColorEditFlags.NoTooltip, size) && selected is { } target)
+            {
+                // 点照片的颜色：套到选中的灯上（彩色用 RGB，不是彩色的用色温，「冷暖」照样有效）
+                _service.Checkpoint();
+                var light = _service.Lights[target];
+                _service.Lights[target] = color.Tinted && color.Rgb is { Length: 3 } tinted
+                    ? light with { Rgb = [.. tinted] }
+                    : light with { Kelvin = color.Kelvin, Rgb = null };
+                _service.Refresh();
+                SetStatus(Loc.F("已把照片的{0}颜色套到「{1}」", Loc.T(name), LightRigs.DisplayName(light.Name)), Green);
+            }
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(color.Tinted ? Loc.F("{0}：彩色", Loc.T(name)) : Loc.F("{0}：约 {1:0} K", Loc.T(name), color.Kelvin));
+                ImGui.SetTooltip((color.Tinted ? Loc.F("{0}：彩色", Loc.T(name)) : Loc.F("{0}：约 {1:0} K", Loc.T(name), color.Kelvin)) + "\n"
+                                 + (selected is null ? Loc.T("在逐盏调整里选中一盏灯后，点色块把这个颜色套上去") : Loc.T("点一下把这个颜色套到选中的灯上")));
             ImGui.SameLine();
             ImGui.TextDisabled(Loc.T(name));
         }

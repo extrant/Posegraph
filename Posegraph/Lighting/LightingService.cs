@@ -34,7 +34,7 @@ public sealed partial class LightingService : IDisposable
     private readonly IClientState _clientState;
     private readonly PoseApplier _applier;
     private readonly Configuration _config;
-    private readonly GameLights _lights = new();
+    private readonly GameLights _lights;
     private readonly List<(nint Handle, LightKind Kind)> _spawned = [];
     private readonly IGameGui _gameGui;
     private readonly Stopwatch _clock = Stopwatch.StartNew();   // 动态灯效的时间
@@ -50,8 +50,12 @@ public sealed partial class LightingService : IDisposable
     private bool _following;             // 正在因为角色动了重新摆
     private string? _lastImage;          // 上次套姿势时主窗口的图（换了图才从图库恢复灯光）
 
-    public LightingService(IFramework framework, IClientState clientState, PoseApplier applier, Configuration config, IGameGui gameGui)
+    /// <summary>sigs：找遮罩片用的游戏函数；custom：自定义遮罩片图片（离线预览都传 null）。</summary>
+    public LightingService(IFramework framework, IClientState clientState, PoseApplier applier, Configuration config, IGameGui gameGui,
+                           ISigScanner? sigs = null, CustomGobos? custom = null)
     {
+        Custom = custom;
+        _lights = new GameLights(sigs, custom);
         _framework = framework;
         _clientState = clientState;
         _applier = applier;
@@ -173,6 +177,84 @@ public sealed partial class LightingService : IDisposable
     /// <summary>自动做的事（跟随角色、从图库恢复）的结果，给灯光窗口的标题栏显示。</summary>
     public event Action<string, bool>? Notice;
 
+    /// <summary>这个游戏版本能不能让游戏按路径加载遮罩片（见 GameLights；不能时游戏自带的图也自己做贴图挂上去）。</summary>
+    public bool GoboSupported => _lights.GoboSupported;
+
+    /// <summary>
+    /// 正在拖遮罩片的滑条：加工过的遮罩片先做小图挂上（跟手）；松开（设回 false）时重摆一次，换成正式的（做好之前小图先留着）。
+    /// </summary>
+    public bool GoboDragging
+    {
+        get => _lights.DraftGobos;
+        set
+        {
+            if (_lights.DraftGobos == value) return;
+            _lights.DraftGobos = value;
+            if (!value) Refresh();
+        }
+    }
+
+    /// <summary>能不能用遮罩片（游戏函数找到了，或能自己做贴图）。</summary>
+    public bool GoboAvailable => _lights.GoboAvailable;
+
+    /// <summary>自定义遮罩片（文档\Posegraph\Gobos 里的图片）；离线预览为 null。</summary>
+    public CustomGobos? Custom { get; }
+
+    /// <summary>这张遮罩片（加工后）为什么用不了；能用（或还在读、还在加工）时为 null。</summary>
+    public string? GoboError(string gobo, GoboFx? fx = null)
+    {
+        var r = GoboRef.Of(gobo, fx);
+        if (r.Baked || !GoboSupported)
+            return Custom is null ? r.UsesCustom ? Loc.T("这里用不了自定义图片") : null : Custom.ErrorOf(r);
+        return _lights.FailedGobos.Contains(gobo) ? Loc.T("游戏没能加载这张贴图（路径不对，或这个游戏版本没有）") : null;
+    }
+
+    /// <summary>重新读自定义图片（文件夹里的图改了）：灯上的先摘掉，按新图重挂。</summary>
+    public void ReloadCustom() => _framework.RunOnFrameworkThread(() =>
+    {
+        _lights.ForgetCustom();
+        Custom?.Reload();
+        Rebuild();
+    });
+
+    /// <summary>第 i 盏灯的遮罩片加工改成 fx（默认值存成 null）。</summary>
+    public void SetGoboFx(int i, GoboFx? fx)
+    {
+        if (i < 0 || i >= Lights.Count) return;
+        Lights[i] = Lights[i] with { GoboFx = GoboFx.Normalize(fx) };
+        Refresh();
+    }
+
+    /// <summary>
+    /// 第 i 盏灯（照现在选的那一组）摆出来的样子：位置、朝向、光斑角度、光锥在人那里的半宽（GoboBeam）。没人、没这盏灯为 null。
+    /// 遮罩片窗口用它算片子在光路里的位置、拿和灯上同一份加工结果。
+    /// </summary>
+    public LightState? StateOf(int i)
+    {
+        if (Subject is not { } subject || i < 0 || i >= Lights.Count) return null;
+        var states = LightRigs.Solve(Lights, subject, Camera, Tweaks, Time);
+        return i < states.Count ? states[i] : null;
+    }
+
+    /// <summary>第 i 盏灯挂的遮罩片（和 GameLights 挂到灯上的是同一份：同样的光锥宽窄、草稿与否）。没挂为 null。</summary>
+    public GoboRef? GoboRefOf(int i)
+    {
+        if (i < 0 || i >= Lights.Count || Lights[i] is not { Gobo: { } gobo } light || light.Kind == LightKind.Point) return null;
+        var state = StateOf(i);
+        return GoboRef.Of(gobo, light.GoboFx, state?.GoboBeam ?? 0f, state?.SpotAngle ?? light.SpotAngle, GoboDragging);
+    }
+
+    /// <summary>把第 i 盏灯（正在调的那一套）的遮罩片换成 gobo（null 去掉）。加工（大小、位置、叠加…）保留。点光投不出图案，换成聚光。返回是否改了种类。</summary>
+    public bool SetGobo(int i, string? gobo)
+    {
+        if (i < 0 || i >= Lights.Count) return false;
+        var light = Lights[i];
+        var toSpot = gobo is not null && light.Kind == LightKind.Point;
+        Lights[i] = light with { Gobo = gobo, Kind = toSpot ? LightKind.Spot : light.Kind };
+        Refresh();
+        return toSpot;
+    }
+
     /// <summary>这盏灯现在是否发光（独显 / 关掉之后）。</summary>
     public bool IsLit(int i) => Solo is { } s ? s == i : !Muted.Contains(i);
 
@@ -221,6 +303,7 @@ public sealed partial class LightingService : IDisposable
         Active = rig;
         _shared = WithIds(rig.Lights);
         if (fresh) RememberOriginal();
+        if (!follow) _lastCamera = null;   // 新套 / 重新摆：按现在的镜头摆（不跟随镜头时之后就锁在这个镜头上）
         await _framework.RunOnFrameworkThread(Rebuild);
         return Error = null;
     }
@@ -330,7 +413,8 @@ public sealed partial class LightingService : IDisposable
         var groups = ComputeGroups();
         Groups = groups;
         if (groups.Count == 0 || !_clientState.IsGPosing) return;
-        var camera = GposeCamera.WorldPosition();
+        // 不跟随镜头时锁在套方案那一刻的镜头上：改颜色、换遮罩片之类重摆时灯不会跟着现在的镜头跳
+        var camera = _config.LightFollowCamera || _lastCamera is null ? GposeCamera.WorldPosition() : _lastCamera;
         _lastCamera = camera;
         // 灯太多时离镜头远的组先不打（主角那一组总是打）；阴影只给离镜头最近的几组
         var keep = Math.Max(1, MaxLights / Math.Max(1, _shared.Count));
@@ -387,8 +471,10 @@ public sealed partial class LightingService : IDisposable
             SelectedLight = Solo = null;
             Muted.Clear();
             ClearHistory();
+            _lastCamera = null;
             return;
         }
+        _lights.Tick();   // 遮罩片贴图加载好了就交给渲染灯
         _tick++;
         if (_config.LightFollowSubject && _tick % MovePollTicks == 0 && !_following && _indices.Count > 0)
             _ = CheckMovedAsync();
@@ -587,6 +673,7 @@ public sealed partial class LightingService : IDisposable
         {
             _lights.DestroyAll();
             _spawned.Clear();
+            Custom?.Dispose();
         }).Wait(TimeSpan.FromSeconds(2));
     }
 }

@@ -133,7 +133,8 @@ public static class Services
                 var spec = (RawImageSpecification)a[0]!;
                 var pixels = a[1] is ReadOnlyMemory<byte> m ? m.ToArray() : ReadAll((Stream)a[1]!);
                 TextureStats.Decoded(pixels.Length);
-                var info = new SKImageInfo(spec.Width, spec.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+                var color = spec.DxgiFormat == 87 ? SKColorType.Bgra8888 : SKColorType.Rgba8888;   // 87 = B8G8R8A8_UNORM
+                var info = new SKImageInfo(spec.Width, spec.Height, color, SKAlphaType.Unpremul);
                 var image = SKImage.FromPixelCopy(info, pixels, spec.Pitch) ?? throw new InvalidDataException("像素数据不对");
                 return Task.FromResult<IDalamudTextureWrap>(new SkTexture(renderer, image));
             })
@@ -148,7 +149,53 @@ public static class Services
                 surface.Canvas.DrawImage(image, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
                 return Task.FromResult<IDalamudTextureWrap>(new SkTexture(renderer, surface.Snapshot()));
             })
+            .On("GetFromGame", a => Shared(renderer, GamePng((string)a[0]!)))
+            .On("GetFromFile", a => Shared(renderer, a[0] as string ?? ((FileInfo)a[0]!).FullName))
             .Returns("HasClipboardImage", false));
+
+    /// <summary>游戏贴图离线没有：GOBO_PNG_DIR 里放「路径把 / 换成 _ 再加 .png」的图（遮罩片窗口截图用）。</summary>
+    public static string? GamePng(string path)
+        => Environment.GetEnvironmentVariable("GOBO_PNG_DIR") is { } dir ? Path.Combine(dir, path.Replace('/', '_') + ".png") : null;
+
+    private static readonly Dictionary<string, IDalamudTextureWrap?> SharedCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>GetFromGame / GetFromFile 的替身：读得到文件就给图，读不到给 null（插件那边当没有图）。</summary>
+    private static ISharedImmediateTexture Shared(SkiaRenderer renderer, string? file)
+    {
+        IDalamudTextureWrap? Wrap()
+        {
+            if (file is null) return null;
+            if (!SharedCache.TryGetValue(file, out var wrap))
+            {
+                using var encoded = File.Exists(file) ? SKImage.FromEncodedData(file) : null;
+                SharedCache[file] = wrap = encoded is null ? null : new SkTexture(renderer, encoded.ToRasterImage(true));
+            }
+            return wrap;
+        }
+        return Stub.Create<ISharedImmediateTexture>(s => s
+            .On("GetWrapOrEmpty", _ => Wrap())
+            .On("GetWrapOrDefault", _ => Wrap())
+            // 租出去的由调用方 Dispose：另给一份，不动缓存里的
+            .On("RentAsync", _ => Wrap() is { } w
+                ? Task.FromResult<IDalamudTextureWrap>(new SkTexture(renderer, SKImage.FromPixelCopy(renderer.Get(w.Handle.Handle)!.PeekPixels())))
+                : Task.FromException<IDalamudTextureWrap>(new FileNotFoundException(file))));
+    }
+
+    /// <summary>读回像素：按 args 缩放，给 BGRA（DxgiFormat 87）。</summary>
+    public static ITextureReadbackProvider Readback(SkiaRenderer renderer)
+        => Stub.Create<ITextureReadbackProvider>(s => s
+            .On("GetRawImageAsync", a =>
+            {
+                var image = renderer.Get(((IDalamudTextureWrap)a[0]!).Handle.Handle)!;
+                var args = (TextureModificationArgs)a[1]!;
+                var w = args.NewWidth > 0 ? args.NewWidth : image.Width;
+                var h = args.NewHeight > 0 ? args.NewHeight : image.Height;
+                var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+                using var bitmap = new SKBitmap(info);
+                using (var canvas = new SKCanvas(bitmap))
+                    canvas.DrawImage(image, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                return Task.FromResult((RawImageSpecification.Bgra32(w, h), bitmap.Bytes));
+            }));
 
     private static byte[] ReadAll(Stream s)
     {

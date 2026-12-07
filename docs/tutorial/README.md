@@ -305,6 +305,50 @@ with "Follow character" on they are placed again when Posegraph changes the char
   Lights built from scratch have no original until you "Save as my setup"; after that, resetting goes back to the saved version.
 - **Undo / redo**: the lighting and 3D lighting windows share one history; Ctrl+Z / Ctrl+Y, or the two arrows left of "Re-place".
 - Status messages appear in the lighting window's title bar. Lights are removed automatically when you leave GPose.
+- **Light color**: each light's "Color" in "Adjust each light" can be "Color temperature" (drag the K value) or "Custom color"
+  (pick anything); click a swatch under "Photo colors" to apply that color to the selected light.
+
+![Light color and gobo](images/en/tut-light-color.png)
+
+### Gobos (projected patterns, experimental)
+
+Spot and area lights can have a patterned slide in the middle of the beam (a gobo or cucoloris in photography) that casts windows,
+stained glass, blinds, dappled leaves and more. Pick one directly under the light's "Gobo (experimental)" in "Adjust each light", or click
+the button to its left to open the **gobo window** and browse thumbnails and fine-tune. The slide sits between the light and the character,
+so adjusting it never moves, turns or dims the light itself.
+
+![Gobo window](images/en/tut-gobo.png)
+
+- **Apply to**: which light gets it (the one selected in the lighting window by default); "Remove" takes the gobo off that light.
+- **Thumbnails**: curated Windows, Stained glass and Light patterns, plus "More game textures". Under "Custom images", "Open folder" opens
+  Documents\Posegraph\Gobos; put your own images there (PNG, JPG, BMP, WEBP, TIFF): white lets light through, black blocks it, colors
+  cast colored light. "Thumbnails replace:" chooses whether a click replaces the main image or the overlay; you can also right-click a
+  thumbnail and choose.
+- **Preview on the left**: "3D" shows the light, the beam, the slide (teal frame, the short line marks its top) and what lands on the character;
+  drag to orbit, scroll to zoom. "Flat" shows the whole beam the light casts: drag to move the slide, scroll to resize, right-click to recenter.
+- **"Slide" tab**:
+  - **Position**: how far the slide is from the light (0% at the light, 100% at the character). At the same size, closer to the light means
+    a bigger pattern; with blur on, closer to the light also means softer.
+  - **Width / Height**: the slide's size in meters, automatic by default (just covers the beam). The chain button locks the ratio; unlock it to
+    stretch one side; "Original ratio" restores the image's own ratio.
+  - **Move / Rotate**: shift the slide left / right and up / down, or turn it around the beam.
+  - **Tilt up/down / Tilt left/right**: tilt the slide around its own horizontal / vertical center line; the pattern gets a perspective,
+    trapezoid shape (hovering a slider draws the axis as a yellow line in the preview). "Stand up" makes the slide vertical to the ground and
+    facing the light, like a window or a screen; "Face light" makes it square to the beam (both tilts back to zero).
+  - **Blur**: simulates the size of the light; bigger means softer shadow edges. **Slide transmission**: lets a little light through even
+    the black parts.
+  - **Tile**: repeats the slide endlessly; **Block outside slide**: off, light passes normally around the slide; on, light only comes through
+    the slide.
+- **"Layers" tab** (like the Photoshop layers panel): the main image at the bottom, the overlay on top. 27 blend modes (Multiply, Screen,
+  Overlay, Soft light, Color…); hover a mode in the list to preview it first. Opacity and the overlay's own size, move, rotate, invert and tile
+  are all adjustable; the buttons on the right swap the layers or remove the overlay. With the overlay selected, dragging in the flat preview
+  moves the overlay (blue frame).
+
+![Layers](images/en/tut-gobo-layers.png)
+
+- "Reset all" restores every slide and overlay setting; every change can be undone with Ctrl+Z.
+- The gobo window only shows while the lighting window is open; while you drag a slider the light gets a small draft image, and the full one
+  after you let go.
 
 ## 15. Framing and screenshots
 

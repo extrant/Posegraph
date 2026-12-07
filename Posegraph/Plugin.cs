@@ -99,7 +99,8 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(tutorial);
         _main.ShowEditorTutorial = tutorial.Show;
         _main.ToggleLibrary = _library.Toggle;
-        _lighting = new Lighting.LightingService(framework, clientState, applier, _config, gameGui);
+        _lighting = new Lighting.LightingService(framework, clientState, applier, _config, gameGui, sigScanner,
+                                                 new Lighting.CustomGobos(Lighting.CustomGobos.GameReader(data)));
         _lighting.CurrentImage = () => _main.CurrentImageSha1 is { } sha ? (sha, _main.Library.ReadLighting(sha)) : null;
         _lighting.Others = () => [.. _main.Actors.Select(a => a.Index).Where(i => !_lighting.Excluded.Contains(i))];
         _lightingWindow = new LightingWindow(_lighting, _config, pi, () => _main.SelectedActor, () => clientState.IsGPosing,
@@ -109,6 +110,9 @@ public sealed class Plugin : IDalamudPlugin
         var lightingScene = new LightingSceneWindow(_lighting, _config, pi, _lightingWindow);
         _windows.AddWindow(lightingScene);
         _lightingWindow.SceneWindow = lightingScene;
+        var gobos = new GoboWindow(_lighting, textures, () => _lightingWindow.IsOpen);
+        _windows.AddWindow(gobos);
+        _lightingWindow.GoboWindow = gobos;
         _main.ToggleLighting = _lightingWindow.Toggle;
         _composition = new CompositionWindow(_config, pi, framework, clientState, textures, readback, gameGui, () => _main.PhotoSize,
                                              () => _main.PhotoTexture, () => _main.PhotoSkeleton);

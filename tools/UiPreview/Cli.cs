@@ -104,7 +104,7 @@ public sealed class App
         var log = Stub.Create<IPluginLog>();
         var brio = new BrioBridge(pi);
         var textures = Services.Textures(host.Renderer);
-        var readback = Stub.Create<ITextureReadbackProvider>();
+        var readback = Services.Readback(host.Renderer);
         var dragDrop = Stub.Create<Dalamud.Interface.DragDrop.IDragDropManager>();
         Console.Error.WriteLine("[app] 创建主窗口");
         Main = new MainWindow(Config, pi, clientState, textures, readback, dragDrop, brio,
@@ -128,11 +128,23 @@ public sealed class App
         Main.MaskEditor = Masks;
         Update = new UpdateWindow(Config, pi, textures);
         var gameGui = Stub.Create<IGameGui>();
-        Lighting = new Posegraph.Lighting.LightingService(framework, clientState, new PoseApplier(framework, clientState, targets, brio), Config, gameGui);
+        // 游戏贴图离线读 GOBO_PNG_DIR 里转好的 PNG（同游戏里 Lumina 读出来的像素）
+        static Posegraph.Lighting.GoboImage GamePngReader(string gamePath)
+        {
+            var file = Services.GamePng(gamePath) is { } f && File.Exists(f) ? f : throw new FileNotFoundException(gamePath);
+            using var bitmap = SkiaSharp.SKBitmap.Decode(file).Copy(SkiaSharp.SKColorType.Rgba8888);
+            return Posegraph.Lighting.CustomGobos.Opaque(bitmap.Width, bitmap.Height, bitmap.Bytes, rgbaOrder: true);
+        }
+        // 自定义遮罩片：GOBO_CUSTOM_DIR（遮罩片窗口截图用），没设就放临时目录
+        var goboDir = Environment.GetEnvironmentVariable("GOBO_CUSTOM_DIR") ?? Path.Combine(Services.ConfigDir, "Gobos");
+        Lighting = new Posegraph.Lighting.LightingService(framework, clientState, new PoseApplier(framework, clientState, targets, brio), Config, gameGui,
+                                                          null, new Posegraph.Lighting.CustomGobos(GamePngReader, goboDir));
+        Gobos = new GoboWindow(Lighting, textures);
         LightingWindow = new LightingWindow(Lighting, Config, pi, () => null, () => Gposing, () => false,
                                             () => Task.FromResult<Posegraph.Backend.PhotoLighting?>(null), () => null, Main.Library,
                                             () => FakeActors ?? []);
         Main.ToggleLighting = LightingWindow.Toggle;
+        LightingWindow.GoboWindow = Gobos;
         Composition = new CompositionWindow(Config, pi, framework, clientState, textures, readback, gameGui, () => [535, 758], () => null,
                                     () => [new Posegraph.Backend.Segment([150, 120], [180, 400], "c"),
                                            new Posegraph.Backend.Segment([180, 400], [120, 700], "l"),
@@ -147,6 +159,7 @@ public sealed class App
 
     public Posegraph.Lighting.LightingService Lighting { get; }
     public LightingWindow LightingWindow { get; }
+    public GoboWindow Gobos { get; }
 
     /// <summary>画 frames 帧，最后一帧按 windows 的矩形（并集，加 margin）裁切保存。</summary>
     public void Shot(string path, Action draw, string[] windows, int frames = 4, float margin = 16)

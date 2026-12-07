@@ -5,6 +5,32 @@
   },
   "entries": [
     {
+      "version": "0.8.1",
+      "date": "2026-12-07",
+      "title": {
+        "zh": "灯光自选颜色、遮罩片：给灯加上窗户、百叶、树影等投影图案",
+        "en": "Custom light colors and gobos: cast window, blind and leaf patterns with your lights"
+      },
+      "items": {
+        "zh": [
+          "灯光颜色：「逐盏调整」里的「颜色」可选色温或自选颜色；「照片配色」下面的色块点一下就套到选中的灯",
+          "遮罩片（gobo）：聚光灯和面光可以挂一张图案片，投出窗户、彩绘玻璃、百叶、树影光斑等形状。内置精选 33 张，另有更多游戏贴图；也能放自己的图片（白色透光、黑色挡光，彩色图投出彩色光）。在「逐盏调整」的「遮罩片（实验）」里选，左边的按钮打开遮罩片窗口（文档\\Posegraph\\Gobos 放自己的图片）",
+          "片子放在灯和人之间，调它不改灯本身：位置（离灯远近，离灯越近图案越大越虚）、宽 / 高（米，可锁比例）、挪动、旋转、上下翻 / 左右翻（绕片子自己的中线翻，「立起来」一键和地面垂直、「对着光」归零）、虚化（模拟灯面大小）、片子透光、平铺、片子外面挡光",
+          "图层：主图上可以再叠一张图，27 种 Photoshop 混合模式（在下拉里指着就先预览）、不透明度，叠加图有自己的大小、位置、旋转、反色、平铺；两层可互换",
+          "遮罩片窗口左边有 3D / 平面预览：3D 里看片子在光路里的位置和投到人身上的样子；平面预览里拖动挪片子（或叠加图）、滚轮改大小、右键回中。缩略图右键选换主图还是叠加图",
+          "关掉「跟随镜头」时，换遮罩片或重新摆灯，灯按套方案时的镜头摆，不再跟着现在的镜头挪位置"
+        ],
+        "en": [
+          "Light color: \"Color\" in \"Adjust each light\" can be a color temperature or any color you pick; click a swatch under \"Photo colors\" to apply it to the selected light",
+          "Gobos: spot and area lights can carry a pattern slide that casts windows, stained glass, blinds, dappled leaves and more. 33 curated patterns plus more game textures, or your own images (white lets light through, black blocks it, colors cast colored light). Pick one under \"Gobo (experimental)\" in \"Adjust each light\"; the button on its left opens the gobo window (put your own images in Documents\\Posegraph\\Gobos)",
+          "The slide sits between the light and the character, so adjusting it never changes the light itself: position (closer to the light = bigger and softer pattern), width / height in meters (ratio can be locked), offset, rotation, vertical / horizontal tilt (around the slide's own center lines; \"Stand up\" makes it vertical to the ground, \"Face light\" resets it), blur (simulated light size), slide transmission, tiling, and blocking light outside the slide",
+          "Layers: stack a second image on the main one with 27 Photoshop blend modes (hover a mode in the list to preview it) and opacity; the overlay has its own size, position, rotation, invert and tiling, and the two layers can be swapped",
+          "3D / flat preview on the left of the gobo window: 3D shows where the slide sits in the beam and what lands on the character; in the flat preview drag to move the slide (or the overlay), scroll to resize, right-click to recenter. Right-click a thumbnail to choose main image or overlay",
+          "With \"Follow camera\" off, changing a gobo or re-placing the lights keeps them placed for the camera you had when applying the setup, instead of moving with the current camera"
+        ]
+      }
+    },
+    {
       "version": "0.8.0",
       "date": "2026-11-11",
       "title": {
