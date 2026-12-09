@@ -209,7 +209,15 @@ public static class Services
         => Stub.Create<IFramework>(s => s
             .On("RunOnFrameworkThread", (m, a) =>
             {
-                var result = ((Delegate)a[0]!).DynamicInvoke();
+                object? result;
+                try { result = ((Delegate)a[0]!).DynamicInvoke(); }
+                catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException
+                                                                              && e.InnerException.Message.Contains("Address for"))
+                {
+                    // 离线没有游戏：要读游戏内存的（镜头、生成灯）跳过，界面照常画
+                    Console.Error.WriteLine($"[framework] 跳过需要游戏的调用：{e.InnerException.Message[..Math.Min(60, e.InnerException.Message.Length)]}");
+                    result = null;
+                }
                 if (result is Task) return result;
                 var type = m.ReturnType.IsGenericType ? m.ReturnType.GetGenericArguments()[0] : null;
                 return type is null ? Task.CompletedTask

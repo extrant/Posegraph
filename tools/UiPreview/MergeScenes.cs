@@ -144,7 +144,11 @@ public static class MergeScenes
             // LIGHTING_ALPHA：整个界面的透明度（游戏里窗口半透明时看小图有没有接缝）
             if (Environment.GetEnvironmentVariable("LIGHTING_ALPHA") is { Length: > 0 } alpha)
                 ImGui.GetStyle().Alpha = float.Parse(alpha, System.Globalization.CultureInfo.InvariantCulture);
-            void Draw() => Host.DrawWindow(app.LightingWindow);
+            void Draw()
+            {
+                Host.DrawWindow(app.LightingWindow);
+                Host.DrawWindow(app.Gobos);   // 遮罩片窗口（LIGHTING_GOBO 打开时才画）
+            }
             // LIGHTING_SCAN=1：窗口高度从 250 扫到 1000，每个高度连画几帧，顶点数前后不一样就是界面在来回跳（抽搐）
             if (Environment.GetEnvironmentVariable("LIGHTING_SCAN") == "1")
             {
@@ -178,8 +182,37 @@ public static class MergeScenes
                 }
                 Host.Current.MousePos = new Vector2(-1000, -1000);
             }
+            // LIGHTING_GOBO=pick|adjust：打开选中那盏灯的遮罩片窗口（挑图案 / 调片子页），和灯光窗口一起画
+            var goboPage = Environment.GetEnvironmentVariable("LIGHTING_GOBO");
+            if (goboPage is { Length: > 0 })
+            {
+                // 摆位置的规则：2560×1440 屏幕上，灯光窗口在左边 / 右边 / 右边贴边时，遮罩片窗口摆哪
+                var gobo = new Vector2(560, 540);
+                foreach (var (name, at, w) in new[] { ("左边贴边", new Vector2(20, 100), 2560f), ("左边离边 300", new Vector2(300, 100), 2560f),
+                                                       ("右边贴边", new Vector2(2000, 100), 2560f), ("1920 屏左边贴边", new Vector2(20, 60), 1920f) })
+                    foreach (var button in new[] { 900f, 300f })
+                        Console.WriteLine($"[gobo] {w} 宽屏、灯光窗口在{name} {at}、按钮 y={button}：遮罩片窗口摆到 "
+                                          + Posegraph.UI.GoboWindow.PlaceBeside(at, new Vector2(540, 1000), gobo, Vector2.Zero, new Vector2(w, w * 9 / 16), 6, button));
+                for (var k = 0; k < 3; k++) Host.Current.Frame(Draw);
+                app.Gobos.Toggle(app.Lighting.SelectedLight ?? 0, goboPage == "adjust");
+                for (var k = 0; k < 3; k++) Host.Current.Frame(Draw);
+                Console.WriteLine($"[gobo] 窗口开着={app.Gobos.IsOpen} 调片子页={app.Gobos.AdjustPage}");
+            }
             // 点开了弹出框时不按窗口裁（弹出框会伸到窗口外面）
-            app.Shot(path, Draw, Environment.GetEnvironmentVariable("LIGHTING_CLICKS") is { Length: > 0 } ? [] : [app.LightingWindow.WindowName], frames: 4);
+            var whole = Environment.GetEnvironmentVariable("LIGHTING_CLICKS") is { Length: > 0 } || goboPage is { Length: > 0 };
+            app.Shot(path, Draw, whole ? [] : [app.LightingWindow.WindowName], frames: 4);
+            if (goboPage is { Length: > 0 })
+            {
+                Console.WriteLine($"[gobo] 截图后还开着={app.Gobos.IsOpen}");
+                // 点游戏画面（两个窗口外面）：窗口应该还开着；再点同一个按钮关上
+                Host.Current.MousePos = new Vector2(1500, 950);
+                Host.Current.MouseDown[0] = true; Host.Current.Frame(Draw);
+                Host.Current.MouseDown[0] = false; Host.Current.Frame(Draw); Host.Current.Frame(Draw);
+                Console.WriteLine($"[gobo] 点了游戏画面后还开着={app.Gobos.IsOpen}（应为 True）");
+                app.Gobos.Toggle(0, goboPage == "adjust");
+                Host.Current.Frame(Draw);
+                Console.WriteLine($"[gobo] 再点同一个按钮后={app.Gobos.IsOpen}（应为 False）");
+            }
             // LIGHTING_CTRLCLICK=1：沿一列逐行 Ctrl+左键，看滑杆能不能进入输入框、松手后还在不在
             if (Environment.GetEnvironmentVariable("LIGHTING_CTRLCLICK") == "1")
             {
@@ -408,6 +441,7 @@ public static class MergeScenes
             app.Lighting.SelectedLight = 0;
             var window = app.Gobos;
             window.IsOpen = true;
+            window.AdjustPage = true;   // 直接看「调片子」页
             window.Position = new Vector2(40, 40);
             window.Size = new Vector2(760, 900);
             window.SizeCondition = ImGuiCond.Always;
@@ -579,6 +613,7 @@ public static class MergeScenes
             app.Lighting.SelectedLight = 0;
             var window = app.Gobos;
             window.IsOpen = true;
+            window.AdjustPage = true;   // 直接看「调片子」页
             window.Position = new Vector2(40, 40);
             window.Size = new Vector2(760, 900);
             window.SizeCondition = ImGuiCond.Always;

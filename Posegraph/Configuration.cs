@@ -158,6 +158,12 @@ public class Configuration : IPluginConfiguration
     /// <summary>灯光：3D 布光窗口（贴在灯光窗口右边）展开着。</summary>
     public bool LightSceneOpen { get; set; } = true;
 
+    /// <summary>灯光：在游戏画面里摆灯（GPose 里灯光窗口开着时，在画面上画灯的手柄、直接拖），见 LightingOverlay。</summary>
+    public bool LightInGameHandles { get; set; } = true;
+
+    /// <summary>用户拖过遮罩片窗口：之后打开时不再自动贴到灯光窗口旁边，留在用户放的地方。</summary>
+    public bool GoboWindowMoved { get; set; }
+
     /// <summary>灯光：给角色套主窗口的图时，这张图在图库里存过灯光就一并恢复。</summary>
     public bool LightRestoreFromLibrary { get; set; } = true;
 

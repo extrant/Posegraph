@@ -46,6 +46,7 @@ public static class Cli
         MergeScenes.Register(Scenes.All);
         IdleDemo.Register(Scenes.All);
         EditorScenes.Register(Scenes.All);
+        OverlayScenes.Register(Scenes.All);
         var app = new App(host, lang, demo);
         foreach (var name in scenes.SelectMany(s => s == "all" ? Scenes.All.Keys.Where(k => !k.StartsWith("bench-")).ToList() : [s]))
         {
@@ -139,7 +140,7 @@ public sealed class App
         var goboDir = Environment.GetEnvironmentVariable("GOBO_CUSTOM_DIR") ?? Path.Combine(Services.ConfigDir, "Gobos");
         Lighting = new Posegraph.Lighting.LightingService(framework, clientState, new PoseApplier(framework, clientState, targets, brio), Config, gameGui,
                                                           null, new Posegraph.Lighting.CustomGobos(GamePngReader, goboDir));
-        Gobos = new GoboWindow(Lighting, textures);
+        Gobos = new GoboWindow(Lighting, textures, anchor: () => (LightingWindow.WindowPos, LightingWindow.WindowSize));
         LightingWindow = new LightingWindow(Lighting, Config, pi, () => null, () => Gposing, () => false,
                                             () => Task.FromResult<Posegraph.Backend.PhotoLighting?>(null), () => null, Main.Library,
                                             () => FakeActors ?? []);

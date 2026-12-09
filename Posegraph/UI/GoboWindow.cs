@@ -13,13 +13,15 @@ using Posegraph.Lighting;
 namespace Posegraph.UI;
 
 /// <summary>
-/// 遮罩片窗口：看着图挑遮罩片、调它。
+/// 遮罩片：灯光窗口里的弹出层（不单独开窗口；见 DrawPopup），看着图挑遮罩片、调它。
+/// 继承 Window 只是为了离线预览（tools/UiPreview）能把内容当窗口画；游戏里不注册到窗口系统。
 /// 上面：套到哪盏灯（下拉选；默认灯光窗口里选中的那盏，没选就是第一盏聚光 / 面光）、它现在挂的。
-/// 中间（灯挂了遮罩片时）：遮罩片是光路中间的一块片子（见 GoboFx），调它不改灯本身。
+/// 下面两页。「挑图案」：缩略图（见最后一段）。
+/// 「调片子」（灯挂了遮罩片时）：遮罩片是光路中间的一块片子（见 GoboFx），调它不改灯本身。
 /// 左边预览——3D（人、灯、光锥、光路里的片子、投到人那里的样子）或平面（灯照出去的整个光斑和片子的框），
 /// 右边两页：「片子」——片子的位置（灯和人之间）、宽高（米，可锁比例）、挪动、旋转、翻转、虚化、透光、平铺、片子外面挡不挡光；
 /// 「图层」——同 Photoshop 的图层面板：叠加图在上、主图在下，混合模式（Photoshop 那一整套，下拉里指着就预览）和不透明度，选中哪层就调哪层。
-/// 下面分页列缩略图：窗户、彩绘玻璃、光斑（挑好起了名的）、更多游戏贴图（扫出来的其余的）、自定义图片（文档\Posegraph\Gobos）。
+/// 「挑图案」分页列缩略图：窗户、彩绘玻璃、光斑（挑好起了名的）、更多游戏贴图（扫出来的其余的）、自定义图片（文档\Posegraph\Gobos）。
 /// 点一下换选中的那一层（主图或叠加图），右键菜单直接选换哪层；悬停看大图。点光、灯管投不出图案，挑了自动换成聚光。
 /// </summary>
 public sealed class GoboWindow : Window
@@ -37,7 +39,7 @@ public sealed class GoboWindow : Window
     private readonly LightingService _service;
     private readonly ITextureProvider _textures;
     private readonly Scene3D _view = new(0.9f, 0.35f, 3f);
-    private float _thumb = 88f;
+    private float _thumb = 64f;
     private string _status = "";
     private Vector4 _statusColor = Grey;
     private string? _jumpTab;
@@ -54,23 +56,27 @@ public sealed class GoboWindow : Window
 
     private sealed record Item(string Id, string Name, string Tip, Func<IDalamudTextureWrap?> Wrap);
 
+    private readonly Configuration? _config;
+    private readonly Action? _save;
+    private readonly Func<(Vector2 Pos, Vector2 Size)>? _anchor;
     private readonly Func<bool> _lightingOpen;
 
-    /// <param name="lightingOpen">灯光窗口开着没有：和 3D 布光窗口一样，灯光窗口关上时这个窗口也不显示（再打开灯光窗口时回来）。</param>
-    public GoboWindow(LightingService service, ITextureProvider textures, Func<bool>? lightingOpen = null)
+    /// <param name="anchor">灯光窗口的位置和大小：打开时贴着它摆。</param>
+    /// <param name="lightingOpen">灯光窗口开着没有：关着时这个窗口也不显示。</param>
+    public GoboWindow(LightingService service, ITextureProvider textures, Configuration? config = null, Action? save = null,
+                      Func<(Vector2 Pos, Vector2 Size)>? anchor = null, Func<bool>? lightingOpen = null)
         : base(Loc.T("Posegraph 遮罩片") + "###PosegraphGobos")
     {
         _service = service;
         _textures = textures;
+        _config = config;
+        _save = save;
+        _anchor = anchor;
         _lightingOpen = lightingOpen ?? (() => true);
-        Size = new Vector2(760, 900);
+        Size = new Vector2(560, 540);   // 比原来小：缩略图、预览都缩了
         SizeCondition = ImGuiCond.FirstUseEver;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(420, 360), MaximumSize = new Vector2(4000, 4000) };
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(400, 320), MaximumSize = new Vector2(4000, 4000) };
     }
-
-    public override bool DrawConditions() => _lightingOpen();
-
-    public override void PreDraw() => PosegraphTheme.Push();
 
     public override void PostDraw() => PosegraphTheme.Pop();
 
@@ -87,18 +93,132 @@ public sealed class GoboWindow : Window
         return 0;
     }
 
+    // ---------------- 窗口：灯光窗口「图案」那行的两个按钮打开（挑图案 / 调片子），再点一次关上
+    // 打开时贴在灯光窗口外侧（离画面中间远的那边，免得挡住角色）；用户拖过一次以后就一直留在用户放的地方（ImGui 记着位置）
+
+    private bool _requestClose;    // 双击了缩略图：挑完就关
+    private bool _adjust;          // 现在是哪一页：false「挑图案」，true「调片子」
+    private bool? _jumpTop;        // 下一帧切到哪一页
+    private bool _place;           // 这次打开要自动摆位置
+    private Vector2? _placedAt;    // 自动摆到的位置：之后窗口不在这里了，就是用户拖过了
+    private Vector2? _size;        // 上一帧窗口的大小（摆位置用）
+
+    /// <summary>现在在不在「调片子」页；设它会在下一帧切过去（离线预览也用它）。</summary>
+    public bool AdjustPage
+    {
+        get => _adjust;
+        set => _jumpTop = _adjust = value;
+    }
+
+    /// <summary>窗口开着、调的是 light 这盏灯（灯光窗口里对应的按钮亮着）。</summary>
+    public bool ShowsLight(int light) => IsOpen && _service.SelectedLight == light;
+
+    /// <summary>点「挑图案」/「调片子」按钮：打开到那一页；已经开在那一页就关上。灯上没挂图案时只有「挑图案」。</summary>
+    public void Toggle(int light, bool adjust)
+    {
+        var page = adjust && _service.Lights[light].Gobo is not null;
+        if (ShowsLight(light) && _adjust == page)
+        {
+            IsOpen = false;
+            return;
+        }
+        _service.SelectedLight = light;
+        AdjustPage = page;
+        if (!IsOpen)
+        {
+            IsOpen = true;
+            _place = _config?.GoboWindowMoved != true;
+        }
+        BringToFront();
+    }
+
+    /// <summary>灯光窗口关掉时一起关。</summary>
+    public void Close() => IsOpen = false;
+
+    public override bool DrawConditions() => _lightingOpen();
+
+    public override void PreDraw()
+    {
+        PosegraphTheme.Push();
+        if (!_place || _anchor is null) return;
+        _place = false;
+        var viewport = ImGui.GetMainViewport();
+        var size = Vector2.Min(_size ?? Size!.Value * ImGuiHelpers.GlobalScale, viewport.WorkSize);
+        var (pos, lightingSize) = _anchor();
+        _placedAt = PlaceBeside(pos, lightingSize, size, viewport.WorkPos, viewport.WorkSize, 6 * ImGuiHelpers.GlobalScale,
+                                ImGui.GetMousePos().Y);   // 刚点按钮：鼠标就在按钮上
+        ImGui.SetNextWindowPos(_placedAt.Value, ImGuiCond.Always);
+    }
+
+    /// <summary>
+    /// 窗口摆哪（角色一般在画面中间）：
+    /// 1. 灯光窗口外侧（离画面中间远的那边）放得下就放外侧；
+    /// 2. 否则放内侧，只要不伸进画面中间那一块（宽度的 36%）；
+    /// 3. 都不行就盖在灯光窗口上，避开刚点的按钮（avoidY：按钮在灯光窗口下半截就盖上半截，反之盖下半截）。
+    /// </summary>
+    public static Vector2 PlaceBeside(Vector2 at, Vector2 lighting, Vector2 size, Vector2 workPos, Vector2 workSize, float gap, float avoidY)
+    {
+        var max = workPos + workSize;
+        var center = workPos.X + workSize.X / 2;
+        var band = workSize.X * 0.18f;   // 画面中间这一块留给角色
+        var onRight = at.X + lighting.X / 2 > center;
+        float ClampX(float x) => Math.Clamp(x, workPos.X, MathF.Max(workPos.X, max.X - size.X));
+        float ClampY(float y) => Math.Clamp(y, workPos.Y, MathF.Max(workPos.Y, max.Y - size.Y));
+        var y = ClampY(at.Y);
+        var outside = onRight ? at.X + lighting.X + gap : at.X - size.X - gap;
+        if (outside >= workPos.X && outside + size.X <= max.X) return new Vector2(outside, y);
+        var inside = onRight ? at.X - size.X - gap : at.X + lighting.X + gap;
+        if (onRight ? inside >= center + band : inside + size.X <= center - band) return new Vector2(inside, y);
+        var x = ClampX(onRight ? at.X + lighting.X - size.X : at.X);
+        return avoidY > at.Y + lighting.Y / 2
+            ? new Vector2(x, ClampY(at.Y))                          // 按钮在下半截：盖上半截
+            : new Vector2(x, ClampY(at.Y + lighting.Y - size.Y));   // 按钮在上半截：盖下半截
+    }
+
     public override void Draw()
     {
+        _size = ImGui.GetWindowSize();
+        // 用户把窗口拖离了自动摆的位置：以后就留在用户放的地方
+        if (_placedAt is { } placed && Vector2.Distance(ImGui.GetWindowPos(), placed) > 2 && _config is { GoboWindowMoved: false } config)
+        {
+            config.GoboWindowMoved = true;
+            _save?.Invoke();
+            _placedAt = null;
+        }
         var target = Target();
         DrawTarget(target);
         _dragging = Environment.TickCount64 < _wheelUntil;
-        if (target is { } t && _service.Lights[t] is { Gobo: not null } light)
-        {
-            ImGui.Separator();
-            DrawAdjust(t, light);
-        }
+        var hasGobo = target is { } t0 && _service.Lights[t0].Gobo is not null;
+        if (!hasGobo) _adjust = false;
+        var jumpTop = _jumpTop;
+        _jumpTop = null;
+        using (var top = ImRaii.TabBar("##goboTop"))
+            if (top)
+            {
+                if (ImGui.BeginTabItem(Loc.T("挑图案") + "###pick", jumpTop == false ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+                {
+                    _adjust = false;
+                    DrawPicker(target);
+                    ImGui.EndTabItem();
+                }
+                using (ImRaii.Disabled(!hasGobo))
+                    if (ImGui.BeginTabItem(Loc.T("调片子") + "###adjust", jumpTop == true && hasGobo ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+                    {
+                        _adjust = true;
+                        if (target is { } t && _service.Lights[t] is { Gobo: not null } light) DrawAdjust(t, light);
+                        ImGui.EndTabItem();
+                    }
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip(hasGobo ? Loc.T("片子在光路里的位置、大小、旋转，叠一张图、选混合模式") : Loc.T("先在「挑图案」页挂一张"));
+            }
         _service.GoboDragging = _dragging;   // 松手的那一帧变回 false：换成正式的图
-        ImGui.Separator();
+        if (!_requestClose) return;
+        _requestClose = false;
+        IsOpen = false;
+    }
+
+    private void DrawPicker(int? target)
+    {
         DrawPickMode(target);
         var jump = _jumpTab;
         _jumpTab = null;
@@ -186,11 +306,8 @@ public sealed class GoboWindow : Window
                     SetStatus(Loc.T("已去掉遮罩片"), Grey);
                 }
             }
-            if (!LightKinds.HasGobo(light.Kind))
-            {
-                ImGui.SameLine();
+            if (!LightKinds.HasGobo(light.Kind))   // 另起一行：第一行右上角放「完成」
                 ImGui.TextColored(Yellow, Loc.T("点光、灯管投不出图案，挑了会换成聚光"));
-            }
         }
         if (_status.Length > 0) ImGui.TextColored(_statusColor, _status);
     }
@@ -214,7 +331,7 @@ public sealed class GoboWindow : Window
     private void DrawAdjust(int i, LightSpec light)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var side = MathF.Min(280 * scale, ImGui.GetContentRegionAvail().X * 0.45f);
+        var side = MathF.Min(210 * scale, ImGui.GetContentRegionAvail().X * 0.42f);
         using var table = ImRaii.Table("##goboAdjust", 2, ImGuiTableFlags.None);
         if (!table) return;
         ImGui.TableSetupColumn("##preview", ImGuiTableColumnFlags.WidthFixed, side);
@@ -945,13 +1062,16 @@ public sealed class GoboWindow : Window
             UiText.Wrapped(Loc.T("平面预览里拖动挪叠加图（蓝框），滚轮改大小，右键回中"), Grey, ImGui.GetContentRegionAvail().X);
         }
         else if (_pickOverlay)
-            UiText.Wrapped(Loc.T("在下面的缩略图里点一张，加成叠加图（印在同一块片子上，和主图按混合模式混）"), OverlayColor, ImGui.GetContentRegionAvail().X);
+        {
+            UiText.Wrapped(Loc.T("叠加图印在同一块片子上，和主图按混合模式混"), OverlayColor, ImGui.GetContentRegionAvail().X);
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Images, Loc.T("挑一张叠加图"))) AdjustPage = false;   // 到「挑图案」页，点缩略图就设成叠加图
+        }
         else
         {
             var invert = fx.Invert;
             changed |= Check(Loc.T("反色"), ref invert, Loc.T("主图白变黑、黑变白：透光的地方挡光，挡光的地方透光"));
             fx = fx with { Invert = invert };
-            UiText.Wrapped(Loc.T("主图的大小、位置在「片子」页调；下面点缩略图换主图"), Grey, ImGui.GetContentRegionAvail().X);
+            UiText.Wrapped(Loc.T("主图的大小、位置在「片子」页调；换主图到「挑图案」页"), Grey, ImGui.GetContentRegionAvail().X);
         }
         return changed;
     }
@@ -965,7 +1085,7 @@ public sealed class GoboWindow : Window
         var width = ImGui.GetContentRegionAvail().X - reserve;
         var clicked = ImGui.Selectable("##layer" + id, selected, ImGuiSelectableFlags.AllowItemOverlap, new Vector2(width, height));
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(Loc.T("点一下选中这一层：下面点缩略图换的、平面预览里拖的都是它"));
+            ImGui.SetTooltip(Loc.T("点一下选中这一层：「挑图案」页点缩略图换的、平面预览里拖的都是它"));
         var draw = ImGui.GetWindowDrawList();
         var thumb = height - 6 * scale;
         var at = pos + new Vector2(3 * scale);
@@ -982,7 +1102,7 @@ public sealed class GoboWindow : Window
         var text = at + new Vector2(thumb + 8 * scale, 0);
         var line = ImGui.GetTextLineHeight();
         draw.AddText(text, ImGui.GetColorU32(color), title);
-        var name = gobo is null ? Loc.T("（空：选中后点下面的缩略图加一张）") : Gobos.DisplayName(gobo);
+        var name = gobo is null ? Loc.T("（空：选中后到「挑图案」页挑一张）") : Gobos.DisplayName(gobo);
         draw.AddText(text + new Vector2(0, line + 2 * scale), ImGui.GetColorU32(gobo is null ? Grey : new Vector4(1, 1, 1, 0.9f)),
                      UiText.Ellipsize(name, width - thumb - 14 * scale));
         return clicked;
@@ -1147,6 +1267,7 @@ public sealed class GoboWindow : Window
                 if (ImGui.InvisibleButton("##pick", new Vector2(cell)) && target is { } light)
                     Pick(light, item, _pickOverlay);
                 var hovered = ImGui.IsItemHovered();
+                if (hovered && target is not null && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) _requestClose = true;   // 双击：挑完就关
                 if (target is { } menuLight && ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##pickMenu");
                 using (var menu = ImRaii.Popup("##pickMenu"))
                     if (menu.Success && target is not null)
@@ -1183,7 +1304,8 @@ public sealed class GoboWindow : Window
         ImGui.TextDisabled(item.Tip);
         if (_service.GoboError(item.Id) is { } error) ImGui.TextColored(Yellow, error);
         if (readOnly) ImGui.TextColored(Yellow, Loc.T("先在灯光窗口里打光"));
-        else ImGui.TextColored(Grey, _pickOverlay ? Loc.T("左键：设为叠加图；右键：选换哪一层") : Loc.T("左键：换成主图；右键：选换哪一层"));
+        else ImGui.TextColored(Grey, _pickOverlay ? Loc.T("左键：设为叠加图；双击：设好并关上；右键：选换哪一层")
+                                                  : Loc.T("左键：换成主图；双击：换好并关上；右键：选换哪一层"));
     }
 
     private void Pick(int light, Item item, bool overlay)
@@ -1196,7 +1318,8 @@ public sealed class GoboWindow : Window
         {
             _service.SetGoboFx(light, (spec.GoboFx ?? GoboFx.Default) with { Overlay = item.Id });
             _pickOverlay = true;
-            _jumpPage = Page.Layers;   // 跳到「图层」页调混合模式
+            _jumpPage = Page.Layers;   // 跳到「调片子」的「图层」页调混合模式
+            AdjustPage = true;
             SetStatus(Loc.F("「{0}」叠加了「{1}」", name, item.Name), Green);
             return;
         }

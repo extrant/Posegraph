@@ -689,8 +689,8 @@ public static partial class Loc
         ["在逐盏调整里选中一盏灯后，点色块把这个颜色套上去"] = "Select a light under Per-light adjustments, then click a swatch to apply this color to it",
         ["点一下把这个颜色套到选中的灯上"] = "Click to apply this color to the selected light",
         ["遮罩片（实验）"] = "Gobo (experimental)",
-        ["在光路中间放一块带图案的片子，投出窗框、百叶、彩绘玻璃、树影光斑。只有聚光、面光有；\n片子放哪、多大、怎么转在遮罩片窗口（左边的按钮）里调，不改灯本身。彩绘玻璃配白光最能看出颜色"] =
-            "Places a patterned slide in the light path to cast window frames, blinds, stained glass or dappled light. Spot and area lights only;\nset where the slide sits, its size and rotation in the Gobos window (button on the left) - the light itself stays unchanged. Stained glass shows its colors best with white light",
+        ["在光路中间放一块带图案的片子，投出窗框、百叶、彩绘玻璃、树影光斑。只有聚光、面光有；\n左边两个按钮打开遮罩片窗口：看着缩略图挑图案、调片子放哪、多大、怎么转，不改灯本身。彩绘玻璃配白光最能看出颜色"] =
+            "Places a patterned slide in the light path to cast window frames, blinds, stained glass or dappled light. Spot and area lights only;\nthe two buttons on the left open the Gobos window to pick a pattern from thumbnails and set where the slide sits, its size and rotation - the light itself stays unchanged. Stained glass shows its colors best with white light",
         ["打开 / 关上遮罩片窗口：看着缩略图挑图案，调片子在光路里的位置、大小、旋转，叠图，也能用自己的图片"] =
             "Open / close the Gobos window: pick patterns from thumbnails, set the slide's position, size and rotation in the light path, layer images, or use your own",
         ["把图片放进这个文件夹：白色透光、黑色挡光、透明的地方也挡光，彩色就投出彩色的光。\nPNG、JPG、BMP、WEBP、TIFF 都行，长边超过 1024 会缩小；没调整时游戏把图拉伸铺满光斑，调过任何一项后按片子的宽、高印在片子上。"] =
@@ -1088,9 +1088,16 @@ public static partial class Loc
         ["环绕"] = "Orbit",
         ["变色"] = "Color cycle",
         ["快慢"] = "Speed",
-        ["闪烁：烛火、坏灯管那样不规则地跳；呼吸：亮暗缓慢起伏；环绕：绕着脸转圈；变色：色相循环（霓虹）"] =
-            "Flicker: jumps irregularly like a candle or a failing tube; Pulse: slowly brightens and dims; Orbit: circles the face; Color cycle: cycles through hues (neon)",
-        ["闪烁、呼吸：暗下去多少；环绕：转多快；变色：颜色多鲜艳"] = "Flicker, Pulse: how far it dims; Orbit: how fast it turns; Color cycle: how saturated",
+        ["交替频闪"] = "Alternating strobe",
+        ["闪电"] = "Lightning",
+        ["闪烁：烛火、坏灯管那样不规则地跳；呼吸：亮暗缓慢起伏；环绕：绕着脸转圈；变色：色相循环（霓虹）；\n交替频闪：一亮一灭地快闪，同一套里的几盏轮流亮（警灯红蓝交替）；闪电：平时暗，隔几秒来一阵连闪几下（雷雨夜）"] =
+            "Flicker: jumps irregularly like a candle or a failing tube; Pulse: slowly brightens and dims; Orbit: circles the face; Color cycle: cycles through hues (neon);\nAlternating strobe: flashes on and off fast, with the lights in a setup taking turns (red and blue police lights); Lightning: dark most of the time, then every few seconds a burst of quick flashes (stormy night)",
+        ["注意：会快速闪光，可能引起光敏性癫痫。对闪光敏感的话请别用，截图、录像时也留意"] =
+            "Warning: fast flashing light may trigger photosensitive epilepsy. Don't use it if you are sensitive to flashing light, and take care when taking screenshots or recording",
+        ["频闪：×1 时每秒闪 2 下，最慢 1 下、最快 4 下；闪电：×1 时每隔 3～15 秒来一阵"] =
+            "Strobe: at ×1 it flashes 2 times a second, from 1 at the slowest to 4 at the fastest; Lightning: at ×1 a burst comes every 3–15 seconds",
+        ["闪烁、呼吸：暗下去多少；环绕：转多快；变色：颜色多鲜艳；频闪、闪电：灭的时候暗下去多少（1 = 全黑）"] =
+            "Flicker, Pulse: how far it dims; Orbit: how fast it turns; Color cycle: how saturated; Strobe, Lightning: how dark it gets when off (1 = black)",
         ["照片里是均匀的正面光（光比接近 1:1）：用正面柔光"] = "The photo has even front lighting (light ratio close to 1:1): using a soft front light",
         ["按照片估的光：主光方位 {0:0}°、仰角 {1:0}°，光比约 {2:0.#}:1"] = "Estimated from the photo: key light at {0:0}° azimuth, {1:0}° elevation, light ratio about {2:0.#}:1",
         ["下补光"] = "Fill from below",
@@ -1939,6 +1946,15 @@ public static partial class Loc
         ["高处的彩绘玻璃长窗把彩色的光斜斜地投在身上"] = "A tall stained-glass window high up casts slanting colored light on the character",
         ["梦境粉彩"] = "Dreamy pastel",
         ["粉、薄荷绿、淡紫三块柔光从三个方向包住，明亮、低反差，颜色轻轻变化"] = "Pink, mint, and lavender soft lights wrap from three directions: bright, low contrast, colors gently shifting",
+        ["警灯"] = "Police lights",
+        ["身后两侧一红一蓝两盏灯轮流快闪，像停在旁边的警车；正面一点冷光看得清脸。注意：有快速闪光，对闪光敏感的人慎用"] =
+            "A red and a blue light behind on either side take turns flashing fast, like a police car parked nearby, with a little cool light in front so the face stays visible. Warning: fast flashing light; use with care if you are sensitive to flashing",
+        ["雷暴"] = "Thunderstorm",
+        ["四周一片暗蓝，隔几秒天边一阵冷白的闪电，连闪几下照亮全身、投出清楚的影子。注意：有快速闪光，对闪光敏感的人慎用"] =
+            "Dim blue all around; every few seconds a burst of cold white lightning flashes a few times, lighting the whole body and casting sharp shadows. Warning: fast flashing light; use with care if you are sensitive to flashing",
+        ["迪斯科"] = "Disco",
+        ["头顶一盏投满光点的灯绕着人转，两侧洋红和青色的灯轮流快闪，身后一盏灯不停变色。注意：有快速闪光，对闪光敏感的人慎用"] =
+            "A light full of dots circles overhead, magenta and cyan lights on both sides take turns flashing fast, and a light behind keeps changing color. Warning: fast flashing light; use with care if you are sensitive to flashing",
         ["左前"] = "Front left",
         ["左后"] = "Back left",
         ["背后"] = "Behind",
@@ -1978,6 +1994,12 @@ public static partial class Loc
         ["粉色"] = "Pink",
         ["薄荷绿"] = "Mint",
         ["淡紫"] = "Lavender",
+        ["红色警灯"] = "Red police light",
+        ["蓝色警灯"] = "Blue police light",
+        ["暗蓝环境光"] = "Dim blue ambient",
+        ["洋红频闪"] = "Magenta strobe",
+        ["青色频闪"] = "Cyan strobe",
+        ["彩色逆光"] = "Color back light",
         ["把 GIF 一帧帧投出去（投影仪）。第一次要在后台做几秒，做好之前是静止的"] = "Project the GIF frame by frame (like a projector). The first time takes a few seconds in the background; until then it stays still",
         ["实验"] = "Experimental",
         ["灯管眼神光"] = "Tube catchlight",
@@ -1995,5 +2017,27 @@ public static partial class Loc
         ["灯具全家福"] = "Fixture lineup",
         ["几种灯具放在一起：柔光箱当主光、竖灯管当轮廓、实用灯加一点暖色点缀。试试：逐盏点眼睛图标关掉，看每盏灯起什么作用，再换成你喜欢的灯具"] = "Several fixtures together: a softbox key, a vertical tube as rim, and a practical for a warm accent. Try: turn lights off one by one with the eye icon to see what each does, then swap in fixtures you like",
         ["这一页演示「添加灯」菜单里新灯具的用法：套上后点开每盏灯，照着说明里的「试试」改参数，调好了存成自己的方案"] = "This tab shows how to use the new fixtures (in the Add light menu): apply one, open each light, follow the \"Try\" tip in its description, then save the result as your own setup",
+        ["挑图案"] = "Pick a pattern",
+        ["调片子"] = "Adjust the slide",
+        ["关上（点外面、按 Esc 也行）"] = "Close (clicking outside or pressing Esc works too)",
+        ["看着缩略图挑：点一下挂上（游戏里马上能看到），双击挂上并关掉"] = "Pick from thumbnails: click to apply (shows in game right away), double-click to apply and close",
+        ["片子在光路里的位置、大小、旋转，叠一张图、选混合模式"] = "Where the slide sits in the beam, its size and rotation; add an overlay and pick a blend mode",
+        ["先在「挑图案」页挂一张"] = "Put a pattern on first in Pick a pattern",
+        ["左键：设为叠加图；双击：设好并关上；右键：选换哪一层"] = "Left-click: set as overlay; double-click: set and close; right-click: choose which layer",
+        ["左键：换成主图；双击：换好并关上；右键：选换哪一层"] = "Left-click: use as main image; double-click: use and close; right-click: choose which layer",
+        ["叠加图印在同一块片子上，和主图按混合模式混"] = "The overlay is printed on the same slide and mixed with the main image by the blend mode",
+        ["挑一张叠加图"] = "Pick an overlay",
+        ["主图的大小、位置在「片子」页调；换主图到「挑图案」页"] = "Set the main image's size and position on the Slide page; change it in Pick a pattern",
+        ["点一下选中这一层：「挑图案」页点缩略图换的、平面预览里拖的都是它"] = "Click to select this layer: thumbnails in Pick a pattern and dragging in the flat preview both affect it",
+        ["（空：选中后到「挑图案」页挑一张）"] = "(empty: select it, then pick one in Pick a pattern)",
+        ["看着缩略图挑图案（也能用自己的图片）"] = "Pick a pattern from thumbnails (your own images work too)",
+        ["调片子：在光路里的位置、大小、旋转，叠一张图、选混合模式"] = "Adjust the slide: position in the beam, size, rotation, overlay and blend mode",
+        // 在游戏画面里摆灯（LightingOverlay）
+        ["在画面里摆灯：在游戏画面上直接拖灯\n拖灯：绕脸转；按住 Shift 拖：改远近\n点灯：选中；拖选中那盏的菱形：改灯头朝哪"] = "Place lights on screen: drag lights right in the game view\nDrag: circle the face; Shift+drag: distance\nClick a light: select it; drag the selected light's diamond: aim it",
+        ["方位 {0:0}° · 仰角 {1:0}° · {2:0.00} m"] = "Azimuth {0:0}° · Elevation {1:0}° · {2:0.00} m",
+        ["对准点：拖动改灯头朝哪（偏离脸的左右 / 上下）\n按住 Ctrl：慢一点"] = "Aim point: drag to change where the light points (left/right and up/down off the face)\nHold Ctrl: finer control",
+        ["{0} 在画面外\n点一下：选中，在灯光窗口里调方向和远近"] = "{0} is off screen\nClick: select it, then adjust its direction and distance in the Lighting window",
+        ["{0}\n拖动：绕脸转\n按住 Shift 拖：只改远近\n按住 Alt 拖：自由移动\n按住 Ctrl：慢一点\n拖的时候右键：取消"] = "{0}\nDrag: circle the face\nShift+drag: distance only\nAlt+drag: move freely\nHold Ctrl: finer control\nRight-click while dragging: cancel",
+        ["姿势编辑器开着时，画面里的灯手柄先收起来；关掉编辑器就回来"] = "Light handles are hidden while the pose editor is open; they come back when you close it",
     };
 }

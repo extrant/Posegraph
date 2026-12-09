@@ -37,6 +37,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LightingWindow _lightingWindow;
     private readonly CompositionWindow _composition;
     private readonly Editor.PoseEditor _poseEditor;
+    private readonly LightingOverlay _lightingOverlay;
     private readonly VideoWindow _video;
     private bool _openedByGpose;
     private bool _shotRequested;
@@ -110,7 +111,8 @@ public sealed class Plugin : IDalamudPlugin
         var lightingScene = new LightingSceneWindow(_lighting, _config, pi, _lightingWindow);
         _windows.AddWindow(lightingScene);
         _lightingWindow.SceneWindow = lightingScene;
-        var gobos = new GoboWindow(_lighting, textures, () => _lightingWindow.IsOpen);
+        var gobos = new GoboWindow(_lighting, textures, _config, () => pi.SavePluginConfig(_config),
+                                   () => (_lightingWindow.WindowPos, _lightingWindow.WindowSize), () => _lightingWindow.IsOpen);
         _windows.AddWindow(gobos);
         _lightingWindow.GoboWindow = gobos;
         _main.ToggleLighting = _lightingWindow.Toggle;
@@ -140,6 +142,10 @@ public sealed class Plugin : IDalamudPlugin
                                                           () => _poseEditor.Gaze);
         framework.Update += _poseEditor.Update;
         pi.UiBuilder.Draw += _poseEditor.Draw;
+        // 在游戏画面里摆灯：灯光窗口开着时画灯的手柄；截图隐藏界面、姿势编辑器开着时让开
+        _lightingOverlay = new LightingOverlay(_lighting, _config, gameGui, () => _lightingWindow.IsOpen, () => clientState.IsGPosing,
+                                               () => _poseEditor.Active, () => _composition.HideUi);
+        pi.UiBuilder.Draw += _lightingOverlay.Draw;
         _main.DumpFaceData = DumpFaceAnimations;
         _main.LibraryDragged = () => _library.DraggedImages;
         _main.Closed = () => _library.IsOpen = _split.IsOpen = _masks.IsOpen = _lightingWindow.IsOpen = _composition.IsOpen = false;
@@ -313,6 +319,7 @@ public sealed class Plugin : IDalamudPlugin
         _poseEditor.Cancel();
         _framework.Update -= _poseEditor.Update;
         _pi.UiBuilder.Draw -= _poseEditor.Draw;
+        _pi.UiBuilder.Draw -= _lightingOverlay.Draw;
         _pi.UiBuilder.Draw -= DrawPendingShot;
         _pi.UiBuilder.OpenMainUi -= ToggleManually;
         _pi.UiBuilder.OpenConfigUi -= _main.OpenSettings;

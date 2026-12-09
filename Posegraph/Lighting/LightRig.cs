@@ -29,7 +29,10 @@ public sealed record LightSpec(
 /// <summary>「添加灯」里的一种灯：名字、说明、摆法（方位、仰角这些同 LightSpec，相对脸和镜头）。</summary>
 public sealed record LightPreset(string Name, string Description, LightSpec Spec);
 
-/// <summary>动态灯效：闪烁（烛火、坏灯管）、呼吸（亮暗缓慢起伏）、环绕（绕着脸转圈）、变色（色相循环，霓虹）。</summary>
+/// <summary>
+/// 动态灯效：闪烁（烛火、坏灯管）、呼吸（亮暗缓慢起伏）、环绕（绕着脸转圈）、变色（色相循环，霓虹）、
+/// 交替频闪（几盏轮流亮，警灯）、闪电（平时暗，隔几秒一阵快闪）。存档里按数字存，新的只能往后加。
+/// </summary>
 public enum LightEffect
 {
     None,
@@ -37,6 +40,8 @@ public enum LightEffect
     Pulse,
     Orbit,
     Hue,
+    Strobe,
+    Lightning,
 }
 
 /// <summary>一套布光方案。</summary>
@@ -345,6 +350,33 @@ public static class LightRigs
             new("薄荷绿", LightKind.Flat, 120, 20, 2.2f, Power: 0.4f, SpotAngle: 80, Softness: 40, Rgb: [0.7f, 1f, 0.85f]),
             new("淡紫", LightKind.Flat, -120, 20, 2.2f, Power: 0.4f, SpotAngle: 80, Softness: 40, Rgb: [0.8f, 0.7f, 1f]),
         ]),
+        // 下面三套用到交替频闪 / 闪电：要轮流亮的两盏挨着放（编号相邻的两盏正好错开半个周期，见 StrobeWave）；
+        // 警灯两盏放在 ±110°（侧后方），不算补光（IsFill），红蓝一样亮
+        new("police", "警灯", "身后两侧一红一蓝两盏灯轮流快闪，像停在旁边的警车；正面一点冷光看得清脸。注意：有快速闪光，对闪光敏感的人慎用",
+        [
+            new("红色警灯", LightKind.Point, 110, 15, 1.4f, Power: 1.2f, Rgb: [1f, 0.08f, 0.05f],
+                Effect: LightEffect.Strobe, EffectSpeed: 1.2f, EffectAmount: 1f),
+            new("蓝色警灯", LightKind.Point, -110, 15, 1.4f, Power: 1.2f, Rgb: [0.1f, 0.25f, 1f],
+                Effect: LightEffect.Strobe, EffectSpeed: 1.2f, EffectAmount: 1f),
+            new("正面弱光", LightKind.Point, 0, 10, 2.5f, 7000, 0.12f, Specular: false),
+        ]),
+        new("storm", "雷暴", "四周一片暗蓝，隔几秒天边一阵冷白的闪电，连闪几下照亮全身、投出清楚的影子。注意：有快速闪光，对闪光敏感的人慎用",
+        [
+            new("闪电", LightKind.Spot, 120, 55, 3.0f, Power: 1.6f, SpotAngle: 70, Softness: 10, Shadows: true, Rgb: [0.8f, 0.88f, 1f],
+                Effect: LightEffect.Lightning, EffectAmount: 1f),
+            new("暗蓝环境光", LightKind.Point, -40, 20, 2.5f, Power: 0.2f, Rgb: [0.25f, 0.35f, 0.7f], Specular: false),
+        ]),
+        new("disco", "迪斯科", "头顶一盏投满光点的灯绕着人转，两侧洋红和青色的灯轮流快闪，身后一盏灯不停变色。注意：有快速闪光，对闪光敏感的人慎用",
+        [
+            new("光点", LightKind.Spot, 0, 70, 2.5f, 6500, 0.7f, 70, 15, Gobo: Gobo("光点阵"),
+                GoboFx: new GoboFx(Tile: true, BlockOutside: true), Effect: LightEffect.Orbit, EffectSpeed: 1f, EffectAmount: 0.3f),
+            new("洋红频闪", LightKind.Point, 60, 20, 1.5f, Power: 0.9f, Rgb: [1f, 0.15f, 0.75f],
+                Effect: LightEffect.Strobe, EffectSpeed: 1.5f, EffectAmount: 0.9f),
+            new("青色频闪", LightKind.Point, -60, 20, 1.5f, Power: 0.9f, Rgb: [0.1f, 0.85f, 1f],
+                Effect: LightEffect.Strobe, EffectSpeed: 1.5f, EffectAmount: 0.9f),
+            new("彩色逆光", LightKind.Spot, 180, 40, 1.8f, Power: 0.8f, SpotAngle: 35, Softness: 10, Rgb: [1f, 0.3f, 0.3f],
+                Effect: LightEffect.Hue, EffectSpeed: 0.8f, EffectAmount: 1f),
+        ]),
 
         // —— 实验：演示「添加灯 → 灯具」里新灯具的用法。灯名就是灯具名，说明里写「试试」改哪个参数，给用户当起点 ——
         new("x_tube", "灯管眼神光", "主光换成一根横着的灯管：脸上一道长条高光，眼睛里一道横线反光。"
@@ -453,7 +485,8 @@ public static class LightRigs
         "lowkey" or "backlight" or "neon" or "tubes" or "noir" or "tealorange" or "horror" or "bluehour" or "overcast"
             or "screen" or "concert" or "mccandless" or "fireice" or "spotlight" => "电影感",
         "golden" or "moon" or "candle" or "sunsetblinds" or "campfire" or "aether" or "tavern" or "rainneon" or "snow"
-            or "aurora" or "starry" or "forest" or "pool" or "train" or "cathedral" or "dream" => "情景",
+            or "aurora" or "starry" or "forest" or "pool" or "train" or "cathedral" or "dream"
+            or "police" or "storm" or "disco" => "情景",
         _ when rig.Id.StartsWith("x_", StringComparison.Ordinal) => "实验",
         _ => "人像",
     };
@@ -735,8 +768,86 @@ public static class LightRigs
                 var baseColor = l.Rgb is { Length: 3 } rgb ? new Vector3(rgb[0], rgb[1], rgb[2]) : KelvinToRgb(l.Kelvin);
                 var hued = HueShift(baseColor, t * 60f, amount);
                 return (l with { Rgb = [hued.X, hued.Y, hued.Z] }, 1f);
+            case LightEffect.Strobe:
+                return (l, 1f - amount * (1f - StrobeWave(time, l.EffectSpeed, index)));
+            case LightEffect.Lightning:
+                return (l, 1f - amount * (1f - LightningFlash(time * Math.Clamp(l.EffectSpeed, 0.05f, 10f), index)));
             default:
                 return (l, 1f);
+        }
+    }
+
+    /// <summary>交替频闪的频率范围（Hz）：快慢 ×1 = 2 Hz，×0.5 以下 1 Hz，×2 以上 4 Hz。</summary>
+    public const float StrobeMinHz = 1f, StrobeMaxHz = 4f;
+
+    /// <summary>交替频闪亮灭交界处的过渡占一个周期的多少（2 Hz 时约 25 毫秒），免得一刀切太刺眼。</summary>
+    private const float StrobeEdge = 0.05f;
+
+    /// <summary>
+    /// 交替频闪在 time 秒时亮不亮（0～1）：方波，亮、灭各占半个周期；第 index 盏错开半个周期，
+    /// 相邻两盏正好轮流亮（警灯红蓝交替）。亮灭交界处用很短的平滑过渡（见 StrobeEdge）。
+    /// </summary>
+    public static float StrobeWave(float time, float speed, int index)
+    {
+        var hz = Math.Clamp(2f * speed, StrobeMinHz, StrobeMaxHz);
+        var phase = time * hz + index * 0.5f;
+        var p = phase - MathF.Floor(phase);
+        return p < 0.5f ? SmoothStep(p / StrobeEdge) : 1f - SmoothStep((p - 0.5f) / StrobeEdge);
+    }
+
+    private static float SmoothStep(float x)
+    {
+        x = Math.Clamp(x, 0f, 1f);
+        return x * x * (3f - 2f * x);
+    }
+
+    /// <summary>闪电：一阵开始的时刻落在每 LightningSlot 秒里的前 LightningJitter 秒内，所以两阵之间隔 3～15 秒（快慢 ×1 时）。</summary>
+    public const float LightningSlot = 9f, LightningJitter = 6f;
+
+    /// <summary>一阵闪电从第一下到最后一下余光散尽最多多久（秒）：最多 5 下、间隔最多 0.2 秒，再加余光。</summary>
+    private const float LightningBurst = 1.5f;
+
+    /// <summary>
+    /// 闪电在 t 秒（已乘快慢）时多亮（0～1）：平时 0；每隔 3～15 秒来一阵，一阵 2～5 下快闪，每下亮度不一样，
+    /// 一下 = 15 毫秒亮起、再按 70 毫秒的指数衰减暗下去。随机数按（灯的编号 index、第几阵、第几下）算哈希，
+    /// 不存状态、不用 Random：同一时刻算出来永远一样，每次打开都能复现。
+    /// </summary>
+    public static float LightningFlash(float t, int index)
+    {
+        var slot = (int)MathF.Floor(t / LightningSlot);
+        var result = 0f;
+        for (var k = slot - 1; k <= slot; k++)
+        {
+            var start = k * LightningSlot + Hash01(index, k, 0) * LightningJitter;
+            var dt = t - start;
+            if (dt < 0 || dt > LightningBurst) continue;
+            var count = 2 + (int)(Hash01(index, k, 1) * 4f);   // 2～5 下
+            var at = 0f;
+            for (var j = 0; j < count; j++)
+            {
+                if (j > 0) at += 0.06f + 0.14f * Hash01(index, k, 10 + j);   // 两下之间 60～200 毫秒
+                var peak = 0.45f + 0.55f * Hash01(index, k, 20 + j);
+                var since = dt - at;
+                if (since < 0) break;
+                var env = since < 0.015f ? since / 0.015f : MathF.Exp(-(since - 0.015f) / 0.07f);
+                result = MathF.Max(result, peak * env);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>三个整数 → 0～1 的伪随机数（整数哈希，同样的输入永远同样的输出）。</summary>
+    private static float Hash01(int a, int b, int c)
+    {
+        unchecked
+        {
+            var h = (uint)a * 0x9E3779B1u ^ (uint)b * 0x85EBCA77u ^ (uint)c * 0xC2B2AE3Du;
+            h ^= h >> 15;
+            h *= 0x2C1B3C6Du;
+            h ^= h >> 12;
+            h *= 0x297A2D39u;
+            h ^= h >> 15;
+            return (h >> 8) * (1f / 16777216f);
         }
     }
 

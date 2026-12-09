@@ -83,6 +83,9 @@ public sealed class LightingWindow : Window
 
     public override void PostDraw() => PosegraphTheme.Pop();
 
+    /// <summary>窗口关掉时遮罩片窗口一起关。</summary>
+    public override void OnClose() => GoboWindow?.Close();
+
     /// <summary>3D 布光窗口（Plugin 接上），点「3D 布光」展开 / 收起。</summary>
     public Window? SceneWindow { get; set; }
 
@@ -169,13 +172,22 @@ public sealed class LightingWindow : Window
         DrawPhotoButtons();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var button = ImGui.GetFrameHeight() + 8 * ImGuiHelpers.GlobalScale;   // 图标按钮比行高略宽
-        var count = SceneWindow is null ? 3 : 4;
+        var count = SceneWindow is null ? 4 : 5;
         var x = ImGui.GetWindowContentRegionMax().X - button * count - spacing * (count - 1);
         if (ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + spacing <= x) ImGui.SameLine(x);
         using (ImRaii.Disabled(_busy || _service.Active is null))
             if (ImGuiComponents.IconButton("##lightReplace", FontAwesomeIcon.SyncAlt))
                 Run(() => _service.ReplaceAsync(_actor()), Loc.T("已按角色现在的位置重新摆"));
         Tip(Loc.T("重新摆：角色挪动、换了姿势后点这里，重新读脸的位置和朝向"));
+        // 在游戏画面里摆灯（LightingOverlay 照这个开关画手柄）
+        ImGui.SameLine();
+        using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.55f }, _config.LightInGameHandles))
+            if (ImGuiComponents.IconButton("##lightInGame", FontAwesomeIcon.HandPointer))
+            {
+                _config.LightInGameHandles = !_config.LightInGameHandles;
+                _pi.SavePluginConfig(_config);
+            }
+        Tip(Loc.T("在画面里摆灯：在游戏画面上直接拖灯\n拖灯：绕脸转；按住 Shift 拖：改远近\n点灯：选中；拖选中那盏的菱形：改灯头朝哪"));
         if (SceneWindow is { } scene)
         {
             ImGui.SameLine();
@@ -858,16 +870,22 @@ public sealed class LightingWindow : Window
                 if (gobo is not null) c |= DrawGoboMotion(i, gobo, ref motion);
             }
         }
-        string[] effects = [Loc.T("无"), Loc.T("闪烁"), Loc.T("呼吸"), Loc.T("环绕"), Loc.T("变色")];
-        if (Fold(Loc.T("动态与高级") + "###advanced", effect != 0 ? effects[Math.Clamp(effect, 0, 4)] : null))
+        // 顺序同 LightEffect（按数字存）
+        string[] effects = [Loc.T("无"), Loc.T("闪烁"), Loc.T("呼吸"), Loc.T("环绕"), Loc.T("变色"), Loc.T("交替频闪"), Loc.T("闪电")];
+        if (Fold(Loc.T("动态与高级") + "###advanced", effect != 0 ? effects[Math.Clamp(effect, 0, effects.Length - 1)] : null))
         {
             ImGui.SetNextItemWidth(120 * scale);
             c |= Discrete(ImGui.Combo(Loc.T("动态"), ref effect, effects, effects.Length));
-            Tip(Loc.T("闪烁：烛火、坏灯管那样不规则地跳；呼吸：亮暗缓慢起伏；环绕：绕着脸转圈；变色：色相循环（霓虹）"));
+            Tip(Loc.T("闪烁：烛火、坏灯管那样不规则地跳；呼吸：亮暗缓慢起伏；环绕：绕着脸转圈；变色：色相循环（霓虹）；\n"
+                      + "交替频闪：一亮一灭地快闪，同一套里的几盏轮流亮（警灯红蓝交替）；闪电：平时暗，隔几秒来一阵连闪几下（雷雨夜）"));
+            if ((LightEffect)effect is LightEffect.Strobe or LightEffect.Lightning)
+                WrappedColored(Yellow, Loc.T("注意：会快速闪光，可能引起光敏性癫痫。对闪光敏感的话请别用，截图、录像时也留意"));
             if (effect != 0)
             {
-                c |= Slider(Loc.T("快慢"), ref speed, 0.1f, 5f, "×%.1f");
-                c |= Slider(Loc.T("幅度"), ref amount, 0f, 1f, "%.2f", Loc.T("闪烁、呼吸：暗下去多少；环绕：转多快；变色：颜色多鲜艳"));
+                c |= Slider(Loc.T("快慢"), ref speed, 0.1f, 5f, "×%.1f",
+                            Loc.T("频闪：×1 时每秒闪 2 下，最慢 1 下、最快 4 下；闪电：×1 时每隔 3～15 秒来一阵"));
+                c |= Slider(Loc.T("幅度"), ref amount, 0f, 1f, "%.2f",
+                            Loc.T("闪烁、呼吸：暗下去多少；环绕：转多快；变色：颜色多鲜艳；频闪、闪电：灭的时候暗下去多少（1 = 全黑）"));
             }
             if (shadows)
             {
@@ -1083,18 +1101,16 @@ public sealed class LightingWindow : Window
         var custom = _service.Custom;
         var preview = gobo is null ? Loc.T("无") : Gobos.DisplayName(gobo) + (fx is null ? "" : Loc.T("（调整过）"));
         var label = Loc.T("遮罩片（实验）");
-        if (ImGuiComponents.IconButton("##gobos", FontAwesomeIcon.Images) && GoboWindow is { } window)
+        var panel = GoboWindow;
+        var expanded = panel?.ShowsLight(light) == true;   // 遮罩片窗口开着、调的是这盏：按钮亮着
+        if (PanelButton("##gobos", FontAwesomeIcon.Images, expanded && !panel!.AdjustPage)) panel?.Toggle(light, adjust: false);
+        Tip(Loc.T("看着缩略图挑图案（也能用自己的图片）"));
+        if (gobo is not null)
         {
-            // 已经开着、套的也是这盏灯：关上；否则套到这盏灯并打开
-            if (window.IsOpen && _service.SelectedLight == light) window.IsOpen = false;
-            else
-            {
-                _service.SelectedLight = light;
-                window.IsOpen = true;
-                window.BringToFront();
-            }
+            ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+            if (PanelButton("##goboAdjust", FontAwesomeIcon.SlidersH, expanded && panel!.AdjustPage)) panel?.Toggle(light, adjust: true);
+            Tip(Loc.T("调片子：在光路里的位置、大小、旋转，叠一张图、选混合模式"));
         }
-        Tip(Loc.T("打开 / 关上遮罩片窗口：看着缩略图挑图案，调片子在光路里的位置、大小、旋转，叠图，也能用自己的图片"));
         ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X * 2);
         using (ImRaii.Disabled(!available))
@@ -1152,12 +1168,18 @@ public sealed class LightingWindow : Window
             }
         }
         Tip(available
-                ? Loc.T("在光路中间放一块带图案的片子，投出窗框、百叶、彩绘玻璃、树影光斑。只有聚光、面光有；\n片子放哪、多大、怎么转在遮罩片窗口（左边的按钮）里调，不改灯本身。彩绘玻璃配白光最能看出颜色")
+                ? Loc.T("在光路中间放一块带图案的片子，投出窗框、百叶、彩绘玻璃、树影光斑。只有聚光、面光有；\n左边两个按钮打开遮罩片窗口：看着缩略图挑图案、调片子放哪、多大、怎么转，不改灯本身。彩绘玻璃配白光最能看出颜色")
                 : Loc.T("这里用不了遮罩片"));
-        if (gobo is null) return changed;
-        if (_service.GoboError(gobo, fx) is { } error)
+        if (gobo is not null && _service.GoboError(gobo, fx) is { } error)
             WrappedColored(Yellow, error);
         return changed;
+    }
+
+    /// <summary>打开 / 关上遮罩片窗口的图标按钮：开着时按钮亮起来。</summary>
+    private static bool PanelButton(string id, FontAwesomeIcon icon, bool on)
+    {
+        using var color = ImRaii.PushColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.ButtonActive), on);
+        return ImGuiComponents.IconButton(id, icon);
     }
 
     /// <summary>点一下就改完的控件（下拉框、勾选框）：改了先记一步撤销。</summary>
