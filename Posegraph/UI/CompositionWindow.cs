@@ -22,7 +22,7 @@ namespace Posegraph.UI;
 /// 开了「ReShade 兼容」时改为藏起游戏界面和插件窗口，拷屏幕上的最终画面（见 ScreenCapture），截完恢复。
 /// 构图框和复刻镜头的约定一致：比游戏画面窄的照片上下对齐，更宽的左右对齐（见后端 camera.game_fov_y）。
 /// </summary>
-public sealed class CompositionWindow : Window
+public sealed class CompositionWindow : Window, IEmbeddable
 {
     private static readonly Vector4 Green = PosegraphTheme.Green;
     private static readonly Vector4 Yellow = PosegraphTheme.Yellow;
@@ -85,9 +85,13 @@ public sealed class CompositionWindow : Window
 
     public override void PostDraw() => PosegraphTheme.Pop();
 
-    public override void Draw()
+    public override void Draw() => DrawBody();
+
+    /// <summary>窗口和主窗口「构图」页共用的内容。</summary>
+    public void DrawBody()
     {
         var changed = false;
+        Section(Loc.T("构图框"), first: true);
         var show = _config.FrameShow;
         if (ImGui.Checkbox(Loc.T("显示构图框"), ref show))
         {
@@ -156,10 +160,10 @@ public sealed class CompositionWindow : Window
             changed = true;
         }
 
+        Section(Loc.T("对照原图与焦距"));
         changed |= DrawPhotoReference();
-        ImGui.Separator();
         DrawFocal();
-        ImGui.Separator();
+        Section(Loc.T("截图"));
         DrawShot();
         if (_status.Length > 0) UiText.Fit(_status, _statusColor, 400 * ImGuiHelpers.GlobalScale);   // 长的截成省略号，悬停看全文，别把窗口撑宽
         if (changed) _pi.SavePluginConfig(_config);
@@ -235,25 +239,42 @@ public sealed class CompositionWindow : Window
             ? Loc.T("拷屏幕上的最终画面（带 ReShade），PNG 无损，按构图框裁切。\n截时会藏起游戏界面和 Posegraph 窗口，别的插件窗口要自己关")
             : Loc.T("只截游戏渲染的画面（不含插件窗口），PNG 无损，按构图框裁切。\n游戏界面要先隐藏"));
         ImGui.SameLine();
-        var reshade = _config.ShotReShade;
-        if (ImGui.Checkbox(Loc.T("ReShade 兼容"), ref reshade))
-        {
-            _config.ShotReShade = reshade;
-            _pi.SavePluginConfig(_config);
-        }
-        Tip(Loc.T("普通截图截不到 ReShade 的效果。勾上后截图时先藏起界面，拷屏幕上的最终画面。\n需要窗口或无边框模式"));
-        ImGui.SameLine();
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.FolderOpen, Loc.T("打开文件夹")))
         {
             Directory.CreateDirectory(ShotDir);
             Dalamud.Utility.Util.OpenLink(ShotDir);
         }
-        var dir = _config.ScreenshotDir;
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextWithHint("##shotDir", Loc.F("截图文件夹（留空：{0}）", DefaultShotDir), ref dir, 260))
+        // 设一次就不动的（ReShade 兼容、截图文件夹）收进齿轮弹层；开着 ReShade 兼容时按钮旁写出来
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton("##shotOptions", FontAwesomeIcon.Cog)) ImGui.OpenPopup("##shotOptionsPop");
+        Tip(Loc.T("截图选项：ReShade 兼容、截图文件夹"));
+        if (_config.ShotReShade)
         {
-            _config.ScreenshotDir = dir;
-            _pi.SavePluginConfig(_config);
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled(Loc.T("ReShade 兼容"));
+        }
+        if (ImGui.BeginPopup("##shotOptionsPop"))
+        {
+            var width = 360 * ImGuiHelpers.GlobalScale;
+            var reshade = _config.ShotReShade;
+            if (ImGui.Checkbox(Loc.T("ReShade 兼容"), ref reshade))
+            {
+                _config.ShotReShade = reshade;
+                _pi.SavePluginConfig(_config);
+            }
+            UiText.Wrapped(Loc.T("普通截图截不到 ReShade 的效果。勾上后截图时先藏起界面，拷屏幕上的最终画面。需要窗口或无边框模式"),
+                           PosegraphTheme.Grey, width);
+            ImGui.Spacing();
+            var dir = _config.ScreenshotDir;
+            ImGui.SetNextItemWidth(width);
+            if (ImGui.InputTextWithHint("##shotDir", Loc.T("截图文件夹（留空用默认）"), ref dir, 260))
+            {
+                _config.ScreenshotDir = dir;
+                _pi.SavePluginConfig(_config);
+            }
+            UiText.Wrapped(Loc.F("默认：{0}", DefaultShotDir), PosegraphTheme.Grey, width);
+            ImGui.EndPopup();
         }
         DrawPortrait();
     }
@@ -552,6 +573,14 @@ public sealed class CompositionWindow : Window
     }
 
     private void SetStatus(string text, Vector4 color) => (_status, _statusColor) = (text, color);
+
+    /// <summary>分组标题：留白 + 灰字 + 分隔线（和主窗口设置页一样）。</summary>
+    private static void Section(string title, bool first = false)
+    {
+        if (!first) ImGui.Spacing();
+        ImGui.TextDisabled(title);
+        ImGui.Separator();
+    }
 
     private static void Tip(string text)
     {

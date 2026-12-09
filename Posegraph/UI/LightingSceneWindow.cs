@@ -24,7 +24,7 @@ public sealed class LightingSceneWindow : Window
     private readonly LightingScene _scene;
 
     public LightingSceneWindow(LightingService service, Configuration config, IDalamudPluginInterface pi, LightingWindow lighting)
-        : base(Loc.T("3D 布光") + "###PosegraphLightingScene", ImGuiWindowFlags.NoCollapse)
+        : base(Loc.T("Posegraph 3D 布光") + "###PosegraphLightingScene", ImGuiWindowFlags.NoCollapse)
     {
         _service = service;
         _config = config;

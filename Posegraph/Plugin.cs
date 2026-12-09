@@ -84,7 +84,8 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(_library);
         _split = new SplitWindow(_config, pi, _main, _library, _main.Library, _auxMenu, textures, dragDrop, log);
         _windows.AddWindow(_split);
-        _main.ToggleSplit = _split.Toggle;
+        _main.CharactersPage = _split;
+        EmbeddedPage.AddDockBackButton(_split, () => _main.ShowPage(MainWindow.Page.Characters));
         _main.MergeListOpen = () => _split.IsOpen && _split.MergeMode;
         _main.ShowPeopleList = _split.ShowMerge;
         _masks = new MaskEditorWindow(_main, textures);
@@ -100,6 +101,7 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(tutorial);
         _main.ShowEditorTutorial = tutorial.Show;
         _main.ToggleLibrary = _library.Toggle;
+        _main.LibraryOpen = () => _library.IsOpen;
         _lighting = new Lighting.LightingService(framework, clientState, applier, _config, gameGui, sigScanner,
                                                  new Lighting.CustomGobos(Lighting.CustomGobos.GameReader(data)));
         _lighting.CurrentImage = () => _main.CurrentImageSha1 is { } sha ? (sha, _main.Library.ReadLighting(sha)) : null;
@@ -116,13 +118,16 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(gobos);
         _lightingWindow.GoboWindow = gobos;
         _main.ToggleLighting = _lightingWindow.Toggle;
+        _main.LightingOpen = () => _lightingWindow.IsOpen;
         _composition = new CompositionWindow(_config, pi, framework, clientState, textures, readback, gameGui, () => _main.PhotoSize,
                                              () => _main.PhotoTexture, () => _main.PhotoSkeleton);
         _windows.AddWindow(_composition);
-        _main.ToggleComposition = _composition.Toggle;
+        _main.CompositionPage = _composition;
+        EmbeddedPage.AddDockBackButton(_composition, () => _main.ShowPage(MainWindow.Page.Composition));
         _video = new VideoWindow(_config, pi, framework, textures, readback, gameGui, _main, brio, applier);
         _windows.AddWindow(_video);
-        _main.ToggleVideo = _video.Toggle;
+        _main.VideoPage = _video;
+        EmbeddedPage.AddDockBackButton(_video, () => _main.ShowPage(MainWindow.Page.Video));
         var idle = new Idle.IdleService(pi, data, framework, sigScanner, log);
         _idleWindow = new IdleWindow(idle, () => _main.CurrentRace, _main.PosesForRacesAsync, () => _main.BackendOnline);
         _windows.AddWindow(_idleWindow);
@@ -148,7 +153,7 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw += _lightingOverlay.Draw;
         _main.DumpFaceData = DumpFaceAnimations;
         _main.LibraryDragged = () => _library.DraggedImages;
-        _main.Closed = () => _library.IsOpen = _split.IsOpen = _masks.IsOpen = _lightingWindow.IsOpen = _composition.IsOpen = false;
+        _main.Closed = () => _library.IsOpen = _split.IsOpen = _masks.IsOpen = _lightingWindow.IsOpen = _composition.IsOpen = _video.IsOpen = _idleWindow.IsOpen = false;
         // 消息里可能有花括号（后端返回的 JSON），按参数传，不当成日志模板
         _main.Recognition.Log = (message, ex) =>
         {

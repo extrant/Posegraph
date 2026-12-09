@@ -47,6 +47,7 @@ public static class Cli
         IdleDemo.Register(Scenes.All);
         EditorScenes.Register(Scenes.All);
         OverlayScenes.Register(Scenes.All);
+        NavScenes.Register(Scenes.All);
         var app = new App(host, lang, demo);
         foreach (var name in scenes.SelectMany(s => s == "all" ? Scenes.All.Keys.Where(k => !k.StartsWith("bench-")).ToList() : [s]))
         {
@@ -89,8 +90,13 @@ public sealed class App
 
     /// <summary>主窗口切到第几个标签页（0 图像、1 3D、2 调整、3 提示、4 设置），下一帧生效。</summary>
     public void SelectTab(int index)
-        => typeof(MainWindow).GetField("_selectTab", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                             .SetValue(Main, index);
+    {
+        // 0.9.0 起设置是左侧导航的一页，不再是标签页
+        Main.ShowPage(index == 4 ? MainWindow.Page.Settings : MainWindow.Page.Recognize);
+        if (index < 4)
+            typeof(MainWindow).GetField("_selectTab", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                              .SetValue(Main, index);
+    }
 
     public App(Host host, string lang, string? demoSamples = null)
     {
@@ -122,7 +128,8 @@ public sealed class App
                                     Main.OpenImage, Main.SaveToBrioAsync, () => Main.BackendOnline, aux);
         Split = new SplitWindow(Config, pi, Main, Library, Main.Library, aux, textures, dragDrop, log);
         Main.ToggleLibrary = Library.Toggle;
-        Main.ToggleSplit = Split.Toggle;
+        Main.CharactersPage = Split;
+        Main.LibraryOpen = () => Library.IsOpen;
         Main.MergeListOpen = () => Split.IsOpen && Config.SplitMerge;   // 与 Plugin 一样接上合并模式
         Main.ShowPeopleList = Split.ShowMerge;
         Masks = new MaskEditorWindow(Main, textures);
@@ -145,19 +152,23 @@ public sealed class App
                                             () => Task.FromResult<Posegraph.Backend.PhotoLighting?>(null), () => null, Main.Library,
                                             () => FakeActors ?? []);
         Main.ToggleLighting = LightingWindow.Toggle;
+        Main.LightingOpen = () => LightingWindow.IsOpen;
         LightingWindow.GoboWindow = Gobos;
         LightingScene = new LightingSceneWindow(Lighting, Config, pi, LightingWindow);
         Composition = new CompositionWindow(Config, pi, framework, clientState, textures, readback, gameGui, () => [535, 758], () => null,
                                     () => [new Posegraph.Backend.Segment([150, 120], [180, 400], "c"),
                                            new Posegraph.Backend.Segment([180, 400], [120, 700], "l"),
                                            new Posegraph.Backend.Segment([180, 400], [330, 690], "r")]);
-        Main.ToggleComposition = Composition.Toggle;
+        Main.CompositionPage = Composition;
+        Video = new VideoWindow(Config, pi, framework, textures, readback, gameGui, Main, brio, new PoseApplier(framework, clientState, targets, brio));
+        Main.VideoPage = Video;
         // 和插件一样接上姿势编辑器（没在编辑）：3D 页顶部有「在游戏里编辑」「教程」
         Main.PoseEditor = new MainWindow.PoseEditorHooks(_ => Task.FromResult<string?>(null), () => { }, () => { }, () => false, () => { },
                                                          () => null);
     }
 
     public CompositionWindow Composition { get; }
+    public VideoWindow Video { get; }
 
     public Posegraph.Lighting.LightingService Lighting { get; }
     public LightingWindow LightingWindow { get; }

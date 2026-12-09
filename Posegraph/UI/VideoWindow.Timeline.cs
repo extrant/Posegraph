@@ -283,16 +283,18 @@ public sealed partial class VideoWindow
         ImGui.SliderFloat(Loc.T("过渡") + "##ease", ref ease, 0f, 3f, Loc.T("%.2f 秒"));
         if (ImGui.IsItemDeactivatedAfterEdit()) EditKey(key, k => k.Ease = ease, Loc.T("已改过渡时间"));
         else if (ImGui.IsItemActive()) key.Ease = ease;   // 拖的时候轨道上的色条跟着变，松手再重算
-        if (!ImGui.TreeNode(Loc.T("改了哪些骨骼") + "###keyBones")) return;
+        // 已经在「时间轴修正」折叠区里：骨骼列表直接列出来，不再套一层折叠
+        if (key.Bones.Count == 0) return;
+        ImGui.TextDisabled(Loc.F("改了 {0} 根骨骼（× 去掉这根的修正）：", key.Bones.Count));
         foreach (var bone in key.Bones.Keys.OrderBy(b => b).ToList())
         {
             using var id = ImRaii.PushId(bone);
             if (ImGuiComponents.IconButton("##removeBone", FontAwesomeIcon.Times))
                 EditKey(key, k => k.Bones.Remove(bone), Loc.F("已去掉 {0} 的修正", bone));
             ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(bone);
         }
-        ImGui.TreePop();
     }
 
     // ------------------------------------------------------------------ 操作

@@ -5,6 +5,40 @@
   },
   "entries": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-09",
+      "title": {
+        "zh": "主窗口左侧导航；灯光窗口重排、53 套方案，在游戏画面里直接摆灯",
+        "en": "Main window side navigation; reorganized lighting with 53 setups, and lights you drag in the game view"
+      },
+      "items": {
+        "zh": [
+          "主窗口改成左侧导航：识别、角色、构图、视频四页都在主窗口里切换，也能「弹出」成独立窗口（标题栏的按钮放回来）；灯光、图库还是独立窗口（导航上带 ↗）。窗口拉窄时导航只剩图标",
+          "状态点：导航最下面的一个点汇总 Brio、GPose、IVCS、后端、显存、内存，直接写出最要紧的问题（缺 Brio、后端离线、显存紧张、可更新……）；点开看每一项的详情，启动 / 停止后端、预加载 / 卸载模型",
+          "多人图识别出 2 个以上的人时，导航的「角色」上出现黄色标记提示去合并；设置页分成常用 / 识别 / 识别后端 / 关于与支持，写明哪些设置下次加载模型才生效；构图页分组，截图选项收进齿轮；视频页按 ①②③ 三步排",
+          "即使不用动作识别，灯光也能单独用：灯光窗口重排成「选方案 → 灯的列表 → 选中的这盏灯」，常用属性直接显示，其余收进「光的形状」「图案」「动态与高级」三个折叠区；跟随、打光范围、照谁移到齿轮里",
+          "方案分人像 / 电影感 / 情景 / 实验 / 我的五页，可以搜索，卡片上的小球预览打在脸上的样子。新增 42 套（三点光、证件照、黑色电影、青橙、演唱会、冒险者篝火、雨夜霓虹街、教堂彩窗、警灯、雷暴、迪斯科……），内置共 53 套",
+          "新的灯：灯管（LED 灯条、霓虹灯管，可调长度和横竖）；「照多远」选线性 / 平方 / 立方衰减；面光可以旋转、斜着射出去；每盏灯可以让场景物体也投影子（实验）、关掉高光。「添加灯」里新增按器材配好的灯具：灯管、柔光箱、雷达罩、硬光聚光灯、窗光、实用灯",
+          "在画面里摆灯：点灯光窗口的手指按钮，直接在游戏画面上拖灯绕着脸转，按住 Shift 拖改远近，拖菱形改灯头朝向（滚轮留给游戏）",
+          "新动态：交替频闪（同一套的几盏轮流亮，警灯红蓝交替）、闪电（隔几秒来一阵连闪）。会快速闪光，界面里有光敏性癫痫提醒",
+          "遮罩片窗口分成「挑图案」「调片子」两页，更小，自动摆在灯光窗口旁边并记住位置；自定义图片里的 GIF 可以「播放动图」，像投影仪一样投出去",
+          "修正：Ctrl+点击滑杆输入数字时输入框被收起；灯光窗口在某些高度下界面来回抖动"
+        ],
+        "en": [
+          "The main window now has a side navigation: Recognize, Characters, Composition and Video are pages of the main window and can be popped out into their own windows (a title bar button puts them back); Lighting and Library stay separate windows (marked ↗). A narrow window shows icons only",
+          "Status dot: one dot at the bottom of the navigation sums up Brio, GPose, IVCS, the backend, VRAM and RAM and names the most important problem (No Brio, Backend offline, low VRAM, an update available…); click it for details and to start / stop the backend or preload / unload the model",
+          "When a group photo has two or more people, \"Characters\" in the navigation gets a yellow mark pointing to Merge; Settings are grouped into General / Recognition / Recognition backend / About & support and say which changes need the model to reload; the Composition page is grouped with screenshot options under a cog; the Video page follows three numbered steps",
+          "Lighting works on its own, even without pose recognition: the lighting window is now setups → light list → the selected light, with the common properties shown directly and the rest in the Light shape, Pattern and Effects and advanced folds; follow, light area and light who moved under the cog",
+          "Setups are sorted into Portrait / Cinematic / Scenes / Experimental / Mine with search, and each card shows a ball previewing the light on a face. 42 new setups (Three-point, ID photo, Film noir, Teal & orange, Concert, Adventurer's campfire, Rainy neon street, Cathedral window, Police lights, Thunderstorm, Disco…), 53 built in",
+          "New lights: light tubes (LED strips and neon tubes, with length and orientation); Reach picks linear / square / cubic falloff; flat lights can rotate and throw the beam at a slant; each light can let scenery cast shadows (experimental) or turn off specular highlights. Add light has ready-made fixtures: Light tube, Softbox, Beauty dish, Hard spotlight, Window light and Practical light",
+          "Place lights on screen: with the pointing-hand button in the lighting window, drag lights right in the game view to circle the face, Shift+drag to change the distance and drag the diamond to aim them (the mouse wheel stays with the game)",
+          "New effects: Alternating strobe (the lights of a set take turns, like red and blue police lights) and Lightning (a burst of flashes every few seconds). They flash quickly, and the window warns about photosensitive epilepsy",
+          "The gobo window is smaller, split into Pick a pattern and Adjust the slide, and places itself next to the lighting window and remembers where you move it; a custom GIF can be played like a projector (Play GIF)",
+          "Fixes: Ctrl+click to type a slider value closed the input box; the lighting window jittered at some heights"
+        ]
+      }
+    },
+    {
       "version": "0.8.1",
       "date": "2026-12-07",
       "title": {

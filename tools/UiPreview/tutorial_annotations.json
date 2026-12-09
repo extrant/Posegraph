@@ -1,60 +1,66 @@
 {
   "tut-empty": [
-    {"box": [22, 47, 136, 68], "zh": "状态：Brio、GPose、后端、显存、内存。绿色正常，悬停看详情", "en": "Status: Brio, GPose, backend, VRAM, RAM. Green is fine; hover for details"},
-    {"at": [39, 90], "zh": "图库：导入、分类、批量识别", "en": "Library: import, organize, batch recognize"},
-    {"at": [108, 90], "zh": "把当前图存入图库（附带修正）", "en": "Save the current image to the library (with corrections)"},
-    {"at": [143, 90], "zh": "辅助视角：挂上同一动作其他角度的图", "en": "Extra views: attach other angles of the same pose"},
-    {"at": [110, 118], "zh": "要摆姿势的角色（默认 GPose 目标）", "en": "Character to pose (GPose target by default)"},
-    {"at": [36, 635], "zh": "应用到角色", "en": "Apply to the character", "dir": "down"},
-    {"at": [69, 635], "zh": "复刻照片镜头", "en": "Match the photo's camera", "dir": "down"},
-    {"at": [349, 60], "zh": "启动 / 停止识别后端", "en": "Start / stop the backend", "dir": "down-right"},
-    {"at": [453, 60], "zh": "设置", "en": "Settings", "dir": "down-right"},
-    {"at": [181, 90], "zh": "角色列表：多个角色各绑一张图", "en": "Character list: one image per character"},
-    {"at": [385, 118], "zh": "种族骨架（按角色外貌自动识别）", "en": "Race skeleton (detected from the character)"},
-    {"box": [24, 137, 232, 157], "zh": "图像 / 3D / 调整 / 提示 / 设置", "en": "Image / 3D / Tuning / Hints / Settings"},
-    {"at": [245, 400], "zh": "把图片拖到这里，或点一下从图库选", "en": "Drop an image here, or click to pick from the library"},
-    {"at": [138, 635], "zh": "导出 .pose / 存到 Brio 姿势库", "en": "Export .pose / save to the Brio pose library", "dir": "down"},
-    {"at": [171, 635], "zh": "勾上：松开滑杆自动应用", "en": "Checked: apply when you release a slider", "dir": "down"},
-    {"at": [419, 60], "zh": "交流群与赞助（所有功能免费，赞助自愿）", "en": "Community & support (everything is free)", "dir": "down-right"}
+    {"at": [37, 61], "zh": "识别：选图、调姿势、套用到角色", "en": "Recognize: pick an image, adjust, apply", "dir": "left"},
+    {"at": [37, 94], "zh": "角色：多个角色各绑一张图，或分配一张图里的多个人", "en": "Characters: one image per character, or split one image between several", "dir": "left"},
+    {"at": [37, 127], "zh": "构图与截图", "en": "Composition and screenshots", "dir": "left"},
+    {"at": [37, 160], "zh": "视频动作", "en": "Video motion", "dir": "left"},
+    {"at": [37, 208], "zh": "灯光：独立窗口（↗ 表示点了打开窗口）", "en": "Lighting: separate window (↗ opens a window)", "dir": "left"},
+    {"at": [37, 241], "zh": "图库：导入、分类、批量识别（独立窗口）", "en": "Library: import, organize, batch recognize (separate window)", "dir": "left"},
+    {"at": [37, 582], "zh": "交流群与赞助（所有功能免费，赞助自愿）", "en": "Community & support (everything is free)", "dir": "left"},
+    {"at": [37, 615], "zh": "设置", "en": "Settings", "dir": "left"},
+    {"at": [37, 648], "zh": "状态点：绿色是就绪；点开看后端、显存，启动 / 停止后端", "en": "Status dot: green means ready; click for backend and VRAM details and to start / stop the backend", "dir": "left"},
+    {"at": [121, 61], "zh": "重新识别当前图片", "en": "Recognize the current image again", "at_en": [165, 61]},
+    {"at": [155, 61], "zh": "存入图库（带上修正）", "en": "Save to the library (with corrections)", "at_en": [199, 61]},
+    {"at": [190, 61], "zh": "辅助视角：挂上同一动作其他角度的图", "en": "Extra views: attach other angles of the same pose", "at_en": [234, 61]},
+    {"at": [200, 90], "zh": "要摆姿势的角色（默认 GPose 目标）", "en": "Character to pose (GPose target by default)", "at_en": [244, 90]},
+    {"at": [480, 90], "zh": "种族骨架（按角色外貌自动识别）", "en": "Race skeleton (detected from the character)", "at_en": [490, 90]},
+    {"box": [108, 108, 260, 128], "zh": "图像 / 3D / 调整 / 提示", "en": "Image / 3D / Tuning / Hints", "box_en": [152, 108, 336, 128]},
+    {"at": [337, 372], "zh": "把图片拖到这里，或点一下从图库选", "en": "Drop an image here, or click to pick from the library", "at_en": [359, 372], "dir": "up"},
+    {"at": [121, 636], "zh": "应用到角色", "en": "Apply to the character", "at_en": [165, 636], "dir": "down"},
+    {"at": [155, 636], "zh": "复刻照片镜头", "en": "Match the photo's camera", "at_en": [199, 636], "dir": "down"},
+    {"at": [237, 636], "zh": "还原第一次应用前的姿势", "en": "Restore the pose from before the first apply", "at_en": [281, 636], "dir": "down"},
+    {"at": [271, 636], "zh": "导出 .pose / 存到 Brio 姿势库", "en": "Export .pose / save to the Brio pose library", "at_en": [315, 636], "dir": "down"},
+    {"at": [304, 636], "zh": "松手自动套用：松开滑杆就应用", "en": "Auto-apply: apply when you release a slider", "at_en": [348, 636], "dir": "down"}
   ],
   "tut-image": [
-    {"at": [262, 452], "zh": "绿线：从照片识别出的骨架", "en": "Green: skeleton recognized from the photo"},
-    {"at": [230, 565], "zh": "橙线：换算到你的种族后的 FF14 骨架", "en": "Orange: the FF14 skeleton for your race"},
-    {"at": [36, 635], "zh": "满意就点这里应用到角色", "en": "Happy with it? Apply to the character", "dir": "down"},
-    {"box": [24, 166, 248, 188], "zh": "两套骨架可以分别显示 / 隐藏", "en": "Toggle each skeleton overlay"},
-    {"at": [385, 118], "zh": "(!) 表示有骨架提示，悬停查看", "en": "(!) means there are skeleton notes; hover to read"},
-    {"box": [22, 652, 190, 670], "zh": "识别用时；同一张图再打开直接读缓存", "en": "Recognition time; reopening the same image uses the cache"}
+    {"at": [356, 420], "zh": "绿线：从照片识别出的骨架", "en": "Green: skeleton recognized from the photo", "at_en": [378, 420]},
+    {"at": [290, 556], "zh": "橙线：换算到你的种族后的 FF14 骨架", "en": "Orange: the FF14 skeleton for your race", "at_en": [312, 556]},
+    {"at": [121, 636], "zh": "满意就点这里应用到角色", "en": "Happy with it? Apply to the character", "at_en": [165, 636], "dir": "up"},
+    {"box": [108, 138, 338, 158], "zh": "两套骨架可以分别显示 / 隐藏", "en": "Toggle each skeleton overlay", "box_en": [152, 138, 480, 158]},
+    {"at": [480, 90], "zh": "(!) 表示有骨架提示，悬停查看", "en": "(!) means there are skeleton notes; hover to read", "at_en": [490, 90]},
+    {"box": [108, 652, 240, 670], "zh": "识别用时；同一张图再打开直接读缓存", "en": "Recognition time; reopening the same image uses the cache", "box_en": [152, 652, 340, 670]}
   ],
   "tut-3d": [
-    {"box": [22, 166, 122, 188], "zh": "在游戏里编辑：GPose 里直接拖角色身上的点（见第 18 节）", "en": "Edit in game: drag points on the character in GPose (section 18)"},
-    {"box": [126, 166, 186, 188], "zh": "编辑器教程", "en": "Editor tutorial", "box_en": [126, 166, 204, 188]},
-    {"at": [36, 208], "zh": "保存修正：偏移和调整页的数值跟着这张图走", "en": "Save correction: offsets and tuning values stay with this image", "dir": "left"},
-    {"at": [212, 401], "zh": "点关节选中，下方出现微调滑杆", "en": "Click a joint to select it and show fine-tuning sliders"},
-    {"at": [254, 299], "zh": "黄 / 红点：角度超出游戏常见范围", "en": "Yellow / red dots: angles outside the usual in-game range"},
-    {"at": [340, 470], "zh": "拖动旋转，滚轮缩放，双击复位", "en": "Drag to rotate, scroll to zoom, double-click to reset"},
-    {"at": [36, 606], "zh": "叠加显示识别骨架做对比", "en": "Overlay the recognized skeleton to compare"}
+    {"box": [108, 138, 206, 158], "zh": "在游戏里编辑：GPose 里直接拖角色身上的点（见第 18 节）", "en": "Edit in game: drag points on the character in GPose (section 18)", "box_en": [152, 138, 250, 158]},
+    {"box": [210, 138, 268, 158], "zh": "编辑器教程", "en": "Editor tutorial", "box_en": [254, 138, 330, 158]},
+    {"at": [121, 182], "zh": "保存修正：偏移和调整页的数值跟着这张图走", "en": "Save correction: offsets and tuning values stay with this image", "at_en": [165, 182], "dir": "left"},
+    {"at": [555, 182], "zh": "删除保存的修正：放在最右边，免得误点", "en": "Delete the saved correction: kept on the far right so it isn't hit by accident", "dir": "left"},
+    {"at": [339, 395], "zh": "点关节选中，下方出现微调滑杆", "en": "Click a joint to select it and show fine-tuning sliders", "at_en": [361, 395]},
+    {"at": [347, 276], "zh": "黄 / 红点：角度超出游戏常见范围", "en": "Yellow / red dots: angles outside the usual in-game range", "at_en": [369, 276]},
+    {"at": [440, 480], "zh": "拖动旋转，滚轮缩放，双击复位", "en": "Drag to rotate, scroll to zoom, double-click to reset", "at_en": [462, 480]},
+    {"at": [121, 606], "zh": "叠加显示识别骨架做对比", "en": "Overlay the recognized skeleton to compare", "at_en": [165, 606]}
   ],
   "tut-tuning": [
-    {"at": [36, 176], "zh": "保存修正：这张图调好的值存进这张图", "en": "Save correction: keep this image's values"},
-    {"at": [78, 210], "zh": "预设：照片 / 插画（插画的颈、头幅度更小）", "en": "Preset: photo / illustration (smaller neck and head)"},
-    {"at": [153, 210], "zh": "全部恢复默认", "en": "Restore all defaults", "dir": "right"},
-    {"at": [284, 268], "zh": "幅度：1 = 照片原样，<1 收敛，>1 夸张。右键恢复默认", "en": "Amplitude: 1 = as in the photo, <1 calmer, >1 stronger. Right-click to reset"},
-    {"box": [24, 403, 468, 481], "zh": "手部接触、站姿重力校正与贴地、辅助骨联动", "en": "Hand contact, stance (gravity, ground) and helper bones"}
+    {"at": [121, 148], "zh": "保存修正：这张图调好的值存进这张图", "en": "Save correction: keep this image's values", "at_en": [165, 148]},
+    {"box": [108, 170, 558, 193], "zh": "面部表情（测试），见第 12 节", "en": "Facial expressions (beta), see section 12", "box_en": [152, 170, 558, 193]},
+    {"at": [160, 210], "zh": "预设：照片 / 插画（插画的颈、头幅度更小）", "en": "Preset: photo / illustration (smaller neck and head)", "at_en": [204, 210]},
+    {"at": [238, 210], "zh": "全部恢复默认", "en": "Restore all defaults", "at_en": [282, 210], "dir": "right"},
+    {"at": [371, 471], "zh": "幅度：1 = 照片原样，<1 收敛，>1 夸张。右键恢复默认", "en": "Amplitude: 1 = as in the photo, <1 calmer, >1 stronger. Right-click to reset", "at_en": [400, 471]}
   ],
   "tut-hints": [
-    {"box": [22, 164, 192, 182], "box_en": [22, 164, 300, 182], "zh": "骨架提示（这里是离线截图，没有读到游戏角色）", "en": "Skeleton note (offline screenshot, no game character read)"},
-    {"at": [33, 194], "zh": "红色：明显超出游戏常见范围", "en": "Red: well outside the usual in-game range"},
-    {"at": [78, 214], "zh": "点一下按建议调整幅度", "en": "Click to apply the suggested amplitude"},
-    {"at": [33, 241], "zh": "黄色：偏大，可以留意", "en": "Yellow: a bit large, worth a look"}
+    {"box": [108, 136, 290, 152], "zh": "骨架提示（这里是离线截图，没有读到游戏角色）", "en": "Skeleton note (offline screenshot, no game character read)", "box_en": [152, 136, 440, 152]},
+    {"at": [116, 164], "zh": "红色：明显超出游戏常见范围", "en": "Red: well outside the usual in-game range", "at_en": [160, 164], "dir": "left"},
+    {"at": [222, 186], "zh": "点一下按建议调整幅度", "en": "Click to apply the suggested amplitude", "at_en": [304, 186], "dir": "right"},
+    {"at": [116, 212], "zh": "黄色：偏大，可以留意", "en": "Yellow: a bit large, worth a look", "at_en": [160, 212], "dir": "left"}
   ],
   "tut-settings": [
-    {"at": [88, 231], "zh": "第一次使用：选择后端一键包解压后的目录", "en": "First time: choose the folder you unzipped the backend package to"},
-    {"box": [22, 305, 170, 365], "zh": "路径有效、后端已是最新", "en": "Path valid, backend up to date"},
-    {"at": [36, 438], "zh": "插件加载时自动启动后端", "en": "Start the backend when the plugin loads"},
-    {"at": [371, 176], "zh": "更新日志", "en": "Changelog"},
-    {"box": [22, 456, 244, 480], "zh": "识别设备：自动会在显存不够时改用 CPU", "en": "Device: Auto falls back to CPU when VRAM is short"},
-    {"at": [120, 497], "zh": "模型释放：常驻更快，立即释放省显存", "en": "Model release: keep loaded is faster, release saves VRAM"},
-    {"at": [349, 60], "zh": "启动后端", "en": "Start the backend"}
+    {"at": [455, 87], "zh": "更新日志", "en": "Changelog", "at_en": [500, 87], "dir": "up"},
+    {"box": [108, 229, 330, 249], "zh": "识别设备：自动会在显存不够时改用 CPU", "en": "Device: Auto falls back to CPU when VRAM is short", "box_en": [152, 229, 340, 249]},
+    {"at": [300, 268], "zh": "模型释放：常驻更快，立即释放省显存", "en": "Model release: keep loaded is faster, release saves VRAM", "at_en": [310, 268]},
+    {"box": [108, 430, 558, 446], "zh": "改了什么时候生效，直接写在这里", "en": "When each change takes effect is written right here", "box_en": [152, 430, 558, 462]},
+    {"at": [208, 498], "zh": "第一次使用：选择后端一键包解压后的目录", "en": "First time: choose the folder you installed the backend to", "at_en": [345, 515], "dir": "right"},
+    {"box": [108, 574, 260, 630], "zh": "路径有效、后端已是最新", "en": "Path valid, backend up to date", "box_en": [152, 590, 320, 640]},
+    {"at": [37, 648], "zh": "启动 / 停止后端：点这里的状态点", "en": "Start / stop the backend: click the status dot here", "dir": "left"}
   ],
   "tut-library": [
     {"at": [39, 89], "zh": "导入图片（复制进当前文件夹）", "en": "Import images (copied into this folder)", "dir": "down"},
@@ -67,12 +73,13 @@
     {"at": [338, 90], "zh": "缩略图大小", "en": "Thumbnail size"}
   ],
   "tut-split": [
-    {"at": [500, 61], "zh": "贴在主窗口右边", "en": "Dock to the right of the main window"},
-    {"at": [515, 110], "zh": "从图库把图拖到格子里绑定", "en": "Drag an image from the library onto the box"},
-    {"at": [567, 154], "zh": "编辑：切到主窗口细调这个角色", "en": "Edit: fine-tune this character in the main window", "dir": "down"},
-    {"at": [607, 154], "zh": "只应用这一个角色", "en": "Apply only this character", "dir": "down-right"},
-    {"at": [550, 387], "zh": "全部应用：每张图用自己保存的修正", "en": "Apply all: each image uses its own saved correction"},
-    {"at": [181, 90], "zh": "主窗口的这个按钮打开角色列表", "en": "This button opens the character list"}
+    {"at": [37, 94], "zh": "左边的「角色」打开角色列表", "en": "\"Characters\" on the left opens the character list", "dir": "left"},
+    {"at": [517, 61], "zh": "弹出：单独开窗口，可以和识别页并排看", "en": "Pop out: open it as a separate window next to the Recognize page", "dir": "left"},
+    {"at": [120, 94], "zh": "拆分：每个角色一张图；合并：一张图里的多个人", "en": "Split: one image per character; Merge: several people in one image", "at_en": [164, 94]},
+    {"at": [136, 145], "zh": "从图库把图拖到格子里绑定", "en": "Drag an image from the library onto the box", "at_en": [180, 145]},
+    {"at": [187, 187], "zh": "编辑：切到识别页细调这个角色", "en": "Edit: fine-tune this character on the Recognize page", "at_en": [231, 187], "dir": "left"},
+    {"at": [244, 187], "zh": "只应用这一个角色", "en": "Apply only this character", "at_en": [312, 187], "dir": "right"},
+    {"at": [226, 627], "zh": "全部应用：每张图用自己保存的修正", "en": "Apply all: each image uses its own saved correction", "at_en": [298, 627], "dir": "right"}
   ],
   "tut-aux": [
     {"box": [22, 22, 368, 60], "box_en": [22, 22, 684, 60], "zh": "最好是约 90° 的侧面；背面、角度相近的帮助不大", "en": "A ~90° side view works best; back views and similar angles help little"},

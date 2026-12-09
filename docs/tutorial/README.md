@@ -4,6 +4,7 @@
 
 This tutorial takes you from installation to putting a photo's pose on your GPose character, then covers the image
 library, extra views, posing several characters, lighting, video motion and posing right in the game (pose editor, hand snapping). The numbers in each screenshot match the notes on its right.
+If you only want lighting, you can use it without recognizing any photo ([section 14](#14-lighting)); it comes with more than 50 presets.
 The UI screenshots are made with the [offline screenshot tool](../../tools/UiPreview); the sample photos are credited at the end.
 
 **Results**: the tutorial's four sample photos recognized and put on an in-game character (Midlander male, with the photo's camera matched):
@@ -73,29 +74,45 @@ Install the plugin:
 
 ## 2. Set up the backend
 
-Go to the main window's **Settings** tab:
+Click **Settings** in the main window's left navigation:
 
 ![Settings tab](images/en/tut-settings.png)
 
 1. Click **Choose backend package folder…** and pick the folder the installer set up (it contains `python` and `backend`). If the game was closed while installing, the installer already filled it in.
 2. "Paths OK" and "Up to date" mean you're set.
-3. Click the **power** button at the top right to start the backend. Tick "Start the backend when the plugin loads" so you don't have to every time.
+3. Click the **status dot** at the bottom of the navigation and then **Start backend** in the panel that opens. Tick "Start the backend when the plugin loads" in Settings so you don't have to every time.
 4. Leave the device on **Auto**: it uses the GPU when there is enough VRAM and falls back to the CPU otherwise.
 
-The status icons from left to right are Brio, GPose, IVCS (appears once a character is selected in GPose), backend,
-VRAM and RAM. All green means you're ready. Hover over an icon for details.
+The status dot at the bottom of the navigation sums up Brio, GPose, IVCS (once a character is selected in GPose), backend, VRAM
+and RAM: green "Ready" means you're set. When something is wrong it changes color and names the most important problem
+(No Brio, Backend offline, Model error, low VRAM, an update available, Not in GPose…). Click it for the details of each item and
+to start / stop the backend or preload / unload the model:
+
+![Status dot](images/en/tut-status.png)
 
 ## 3. The main window
 
 ![Main window](images/en/tut-empty.png)
 
-The toolbar has three rows: status, the backend switch and the heart at the top right (community & support, see [section 22](#22-community--support)); tools (library, save to library, extra views, character list, lighting, composition and screenshots);
-and the **character to pose**, the person in the image and the **race skeleton**. The race is detected from the
-character's appearance, so you rarely need to change it.
+The navigation is on the left:
+
+- **Recognize**: pick an image, recognize it, check and tune it, then apply it to the character (sections 4–7).
+- **Characters**: one image per character, or the people in one group photo shared between several characters ([section 10](#10-several-characters-the-character-list)).
+- **Composition**: framing guide, photo reference and screenshots ([section 15](#15-framing-and-screenshots)).
+- **Video**: video motion ([section 16](#16-video-motion-beta)).
+- **Lighting** and **Library**: the two items with ↗ are separate windows; click to open or close them and keep them next to the main window ([section 14](#14-lighting), [section 8](#8-image-library)).
+- At the bottom: **Support** (community & support, see [section 22](#22-community--support)), **Settings** and the **status dot** (see the previous section).
+
+Characters, Composition and Video have **Pop out** at the top right to turn them into their own window next to the Recognize page;
+a popped-out window has a "Back to main window" button in its title bar. When the main window is narrow the navigation shows icons only.
+
+On the Recognize page the top row holds tools (recognize again, save to library, extra views); the second row picks the **character to pose**,
+the person in the image and the **race skeleton**. The race is detected from the character's appearance, so you rarely need to change it.
+The bottom row has apply, camera matching, photo focal length, restore, export and "Auto-apply" (apply changes as soon as you release a slider).
 
 ## 4. Recognize your first image and apply it
 
-1. Enter GPose and select the character to pose (or pick one from the dropdown in the third row).
+1. Enter GPose and select the character to pose (or pick one from the dropdown in the Recognize page's second row).
 2. Drop an image on the **Image** tab, or click the dashed area to pick one from the library. The first recognition loads
    the model (about 10–20 s); after that it takes a few seconds per image. Recognized images are cached and reopen instantly.
 3. Check the overlay: **green** is the skeleton recognized from the photo, **orange** is the FF14 skeleton for your race.
@@ -111,7 +128,7 @@ The result (this one also used "Match camera" below, so the camera matches the p
 Tips:
 
 - For illustrations choose **Tuning → Preset → Illustration**; it tones down exaggerated head and neck proportions.
-- Images dropped on the main window are not added to the library automatically; click "Save to library" in the second row if you want to keep them.
+- Images dropped on the main window are not added to the library automatically; click "Save to library" at the top of the Recognize page if you want to keep them.
 
 ## 5. 3D tab: check and fine-tune joints
 
@@ -149,7 +166,7 @@ Lists joints outside the usual in-game range; red is more serious than yellow. T
 
 ## 8. Image library
 
-The first button in the second toolbar row opens the library.
+Click **Library** in the main window's left navigation (it opens as a separate window).
 
 ![Library](images/en/tut-library.png)
 
@@ -166,7 +183,7 @@ The hardest thing to tell from a single photo is depth: is the hand in front of 
 forward or to the side? If you have **the same pose from another angle**, attach it as an extra view. The plugin fuses it
 automatically and only corrects depth; **the pose you see in the main image stays the same**.
 
-In the library, right-click the main image → **Extra views** (or use the extra views button in the main window's toolbar):
+In the library, right-click the main image → **Extra views** (or use the extra views button at the top of the Recognize page):
 
 ![Extra views menu](images/en/tut-aux.png)
 
@@ -187,7 +204,7 @@ When generating a side view with AI, ask for "exactly the same pose, the same ha
 
 ## 10. Several characters: the character list
 
-The "character list" button in the second toolbar row opens this window, docked to the right of the main window.
+Click **Characters** in the main window's left navigation. The list sits inside the main window; **Pop out** at the top right opens it as its own window (docked to the right of the main window by default) so you can see it next to the Recognize page.
 The top of the window has two modes: **Split** (one image per character) and **Merge** (the people in one image go to several characters).
 
 ### Split: one image per character
@@ -197,7 +214,7 @@ The top of the window has two modes: **Split** (one image per character) and **M
 1. In GPose the list shows every character you can pose.
 2. **Drag an image from the library onto the box** to the left of a character, one image per character.
 3. Click **Apply all**: each image uses its own saved correction (or the defaults), and extra views are fused automatically.
-4. To fine-tune one character, click **Edit**: the main window switches to that character and opens its image. Save the correction on the 3D tab when you're done.
+4. To fine-tune one character, click **Edit**: the main window switches to the Recognize page with that character selected and its image open. Save the correction on the 3D tab when you're done.
 
 Bindings only last for the current GPose session.
 
@@ -207,7 +224,7 @@ Three characters, one image each, after "Apply all":
 
 ### Merge: several people in one image
 
-1. Open the group photo in the main window. When it finds two or more people, the character list opens on "Merge" by itself; you can also click **Merge** at the top.
+1. Open the group photo in the main window. When it finds two or more people, the Recognize page says so and "Characters" in the navigation gets a yellow mark: go to the Characters page and click **Merge** at the top (if Merge is already selected you go straight in).
 2. Mark out each person, either way:
    - **Auto draft**: pick the detector next to it (Auto / Photo / Illustration) and click "Auto draft". It finds the people, recognizes them and turns the result into paint; then fix mistakes in the paint window.
    - **Paint**: open the paint window. Each person gets a layer; paint a rough area (the visible part plus the hidden part) and the painted area becomes that person's box. Rough is fine, but cover the whole person, including visible hands and feet.
@@ -229,10 +246,10 @@ Buttons at the bottom of the main window:
 - **Photo focal length** (the button such as "25mm" next to Match camera): the full-frame equivalent focal length used for recognition; camera matching takes its angle of view and distance from it.
   A photo's EXIF focal length is used when present, otherwise the depth model estimates it from the image; close-ups and plain studio backdrops are often guessed too wide, and long-lens portraits aren't recognized as such.
   If the person looks distorted or the matched camera is too wide, pick 24 / 35 / 50 / 85 / 135mm or type one in: the photo is recognized again with it and saved in the recognition cache, so it stays next time; "Auto" switches back.
-- **Restore** (↶): goes back to the pose before the first apply.
+- **Restore** (clock icon): goes back to the pose before the first apply.
 - **Export** (disk icon): export a `.pose` file, or save to the Brio pose library (with preview and tags, ready in Brio's library).
 
-After matching, the status line shows the camera position and framing error (0.4 cm and 6.2% here):
+After matching, the status text at the bottom of the Recognize page shows the camera position and framing error (0.4 cm and 6.2% here):
 
 ![Camera matching](images/ingame-arms-open.jpg)
 
@@ -254,7 +271,7 @@ squinting smile are sometimes confused. Face capture rarely finds faces in illus
 
 ## 13. Keeping Brio edits in the library
 
-If you rotate bones in Brio after applying a pose, the main window shows "Detected N bones changed in Brio" under the toolbar:
+If you rotate bones in Brio after applying a pose, the Recognize page shows "Detected N bones changed in Brio" at the top:
 
 - **Keep as correction and save to library** turns the edits into joint offsets on the 3D tab (the same thing as dragging bones there)
   and saves them in this image's correction. They come back the next time you open the image, re-applying after changing Tuning values
@@ -269,52 +286,94 @@ main bones automatically, so edits to helper bones alone can't be kept either.
 
 ## 14. Lighting
 
-The light bulb button in the second toolbar row. Click a setup to light the current character (loop, Rembrandt, butterfly, split,
-backlight and more, 11 in total). Lights are placed relative to the character and the camera. With "Follow camera" on they turn with the camera;
-with "Follow character" on they are placed again when Posegraph changes the character's pose or the character is moved or turned.
+Click **Lighting** in the main window's left navigation to open the lighting window (a separate window you can keep next to the main window).
+**It works without recognizing a photo**: enter GPose, select a character and click a setup to light it. Lights are placed relative to the
+character and the camera.
 
 ![Lighting](images/en/tut-lighting.png)
 
+The window has three parts from top to bottom: setups → light list → the selected light.
+
+**Setups**
+
+- Tabs: **Portrait** (Loop, Rembrandt, Butterfly, Split, Three-point, ID photo…), **Cinematic** (Low key, Neon tubes, Film noir, Teal & orange,
+  Concert…), **Scenes** (Golden hour, Moonlight, Adventurer's campfire, Rainy neon street, Cathedral window, Police lights, Thunderstorm, Disco…),
+  **Experimental** (shows how to use the new fixtures) and **Mine** (your own setups) - more than 50 built in. The ball on each card shows how the
+  setup lights a face; the search box on the right finds setups by name or description.
 - **Match the photo**: estimates where the key light comes from, how hard it is, how warm or cool, and the light ratio from the shading on the
   face in the main window's photo, and places the lights to match. Without a face it uses the bare skin on the body, and with little bare skin it
   forces a rough estimate from the shading on the clothes. The first click per photo takes a few seconds.
 - **Photo colors**: keeps the lights where they are and only recolors them from the photo; if the photo's background isn't dark, a background
-  light aimed behind the character is added. The swatches below show the colors picked from the photo.
-- **Light area**: face / half body / full body. "Auto" (the default) follows how much the game camera shows - feet visible is full body,
-  waist visible is half body, otherwise the face. For larger areas the lights move further away and widen so the whole character is lit.
-- **Light who**: one person (only the character chosen in the main window); as a group (the ticked people as one group, one set of lights covering
-  everyone, for consistent light); each person (a set of lights on each person, however spread out); auto (people within about 2.5 m share a set,
-  people further away get their own). Tick the characters to light below; all are ticked by default and the main window's character is always lit.
-  With many people and lights, the groups furthest from the camera are left unlit first (the window says so).
-- **Adjust one set separately**: with several sets, pick one under "Adjust" (at the top of the 3D lighting window and above "Adjust each light"),
-  or click its lights in the 3D lighting view, to change only that set; "Same as the other sets" undoes the separate changes.
-- The sliders adjust overall brightness, warmth, light distance and fill (lower fill gives a higher light ratio; turn it down when the scene
-  itself is already bright).
-- **Save to this image**: stores the current lights with the main window's image; they are restored whenever that image's pose is applied
-  ("Restore with pose").
-- **3D lighting**: a separate window docked to the right of the lighting window; show or hide it with "3D lighting" and drag to resize its width.
-  It shows every light, the character and the camera: drag a light to move it, drag the diamond to turn the light head; switch between camera view,
-  front, side and top. The ball at the top right previews the lighting ratio.
-- The buttons below the 3D view select a light; "Adjust each light" lets you solo or mute a light, change its color, intensity and angle,
-  and add an effect (flicker, pulse, orbit, color cycle).
-- **Add light**: in "Adjust each light" and the 3D lighting window. Pick key, fill, rim, hair light, kicker, top, under light, catchlight,
-  background, ambient or color accent, then adjust it; with no lights yet you can start from scratch one light at a time, and the bin next to
-  a light's name removes it. With several people the light goes to the set chosen under "Adjust" (every set when adjusting all sets together).
-- **Reset to default**: above the overall sliders, and right-clicking a slider resets just that one; the button next to each light restores
-  how it was in the setup (changed lights get a * after their name); "Reset whole setup" goes back to how the setup was when applied.
-  Lights built from scratch have no original until you "Save as my setup"; after that, resetting goes back to the saved version.
-- **Undo / redo**: the lighting and 3D lighting windows share one history; Ctrl+Z / Ctrl+Y, or the two arrows left of "Re-place".
-- Status messages appear in the lighting window's title bar. Lights are removed automatically when you leave GPose.
-- **Light color**: each light's "Color" in "Adjust each light" can be "Color temperature" (drag the K value) or "Custom color"
-  (pick anything); click a swatch under "Photo colors" to apply that color to the selected light.
+  light aimed behind the character is added.
+- **Overall brightness** and **Warm / cool** under the cards change every light; **More** adds light distance, fill (lower fill gives a higher
+  light ratio; turn it down when the scene itself is already bright) and "Reset to default". Right-click a slider to reset just that one.
+- On the **Mine** tab, type a name and click "Save as my setup" to keep the current lights (including per-light changes) for any map or spot.
 
-![Light color and gobo](images/en/tut-light-color.png)
+**Light list**
+
+One row per light: the eye turns it on or off, the swatch is its color, its type follows the name, and the number is its brightness (drag left /
+right, double-click to type). The crosshair is **Solo** (light only this one to see its effect); "…" restores or deletes the light (changed lights
+get a * after their name). Click a row to adjust that light below.
+
+- **Add light**: key, fill, rim, hair light, kicker, top light, under light, catchlight, background, ambient or color accent, plus ready-made
+  fixtures: **Light tube**, **Softbox**, **Beauty dish**, **Hard spotlight**, **Window light** and **Practical light** (desk lamps, lanterns).
+  With no lights yet you can start from scratch one light at a time. With several people the light goes to the set chosen under "Adjust"
+  (every set when adjusting all sets together).
+- **Reset whole setup**: goes back to how the setup was when applied. Lights built from scratch have no original until you save them as your
+  own setup; after that, resetting goes back to the saved version.
+
+**The selected light**
+
+- **Type**: point (glows in every direction), spot (a cone), flat (a square of parallel light) or light tube (a long glowing tube that leaves a
+  long streak in the eyes); **Shadows** makes it cast shadows (costs performance).
+- **Direction ball**: drag the dot to change where the light comes from (seen from the camera, right is the right of the picture). Filled means
+  the light is in front of the character, hollow means behind; the button below switches front and back.
+- **Distance**, **brightness** and **color**: "Color temperature" (drag the K value; overall warm / cool applies) or "Custom color" (pick
+  anything, with preset swatches below). Clicking a swatch under "Photo colors" applies that color to the selected light.
+- Three folds below, each showing its current value on the right:
+  - **Light shape**: reach (linear: reaches far into the background, like a big window; square: a real lamp; cubic: only nearby, like a candle
+    or desk lamp), beam angle and edge softness; flat lights can also rotate and throw the beam at a slant (light slanting in through a window);
+    light tubes set their length and orientation.
+  - **Pattern**: gobos, see the next subsection.
+  - **Effects and advanced**: flicker, pulse, orbit, color cycle, **Alternating strobe** (the lights of a set take turns, like red and blue police
+    lights) and **Lightning** (dark most of the time, a burst of flashes every few seconds); plus scenery shadows (experimental) and a
+    specular switch (turn it off for fill and ambient lights to brighten without extra reflections).
+
+> **Warning**: alternating strobe and lightning flash quickly and may trigger photosensitive epilepsy. Please don't use them if you are
+> sensitive to flashing light, and take care when sharing screenshots or recordings.
+
+![The selected light with a custom color](images/en/tut-light-color.png)
+
+**Buttons along the top**
+
+- **Undo / redo**: Ctrl+Z / Ctrl+Y; the lighting and 3D lighting windows share one history.
+- **Re-place**: after the character moves or changes pose, click to re-read the face position and direction.
+- **Place lights on screen** (pointing hand): drag lights right in the game view. Drag a light to circle the face, Shift+drag to change its
+  distance; click a light to select it and drag the selected light's diamond to aim it. The mouse wheel stays with the game.
+- **3D lighting** (cube): a separate window docked to the right of the lighting window that shows every light, the character and the camera:
+  drag a light to move it, drag the diamond to turn the light head; switch between camera view, front, side and top. The ball at the top right
+  previews the lighting ratio.
+- **Save to this image** (disk): stores the current lights with the main window's image; they are restored whenever that image's pose is
+  applied. Saved lights can be updated or deleted.
+- **Options** (cog):
+  - **Follow camera**: the lights turn with the camera; **Follow character**: they are placed again when Posegraph changes the character's
+    pose or the character is moved or turned.
+  - **Light area**: face / half body / full body. "Auto" (the default) follows how much the game camera shows; for larger areas the lights move
+    further away and widen so the whole character is lit.
+  - **Light who**: one person (only the character chosen in the main window); as a group (one set of lights covering everyone, for consistent
+    light); each person; auto (people within about 2.5 m share a set, people further away get their own). With many people and lights, the
+    groups furthest from the camera are left unlit first (the window says so). With several sets, pick one under "Adjust" to change only that
+    set; "Same as the other sets" undoes the separate changes.
+  - **Remove all lights** (can be undone).
+
+Status messages appear in the lighting window's title bar. Lights are removed automatically when you leave GPose.
 
 ### Gobos (projected patterns, experimental)
 
 Spot and area lights can have a patterned slide in the middle of the beam (a gobo or cucoloris in photography) that casts windows,
-stained glass, blinds, dappled leaves and more. Pick one directly under the light's "Gobo (experimental)" in "Adjust each light", or click
-the button to its left to open the **gobo window** and browse thumbnails and fine-tune. The slide sits between the light and the character,
+stained glass, blinds, dappled leaves and more. Pick one directly in the selected light's **Pattern** fold, or click
+the button next to it to open the **gobo window**: "Pick a pattern" shows thumbnails, "Adjust the slide" fine-tunes it. The gobo window
+places itself next to the lighting window and remembers where you move it. The slide sits between the light and the character,
 so adjusting it never moves, turns or dims the light itself.
 
 ![Gobo window](images/en/tut-gobo.png)
@@ -323,8 +382,11 @@ so adjusting it never moves, turns or dims the light itself.
 - **Thumbnails**: curated Windows, Stained glass and Light patterns, plus "More game textures". Under "Custom images", "Open folder" opens
   Documents\Posegraph\Gobos; put your own images there (PNG, JPG, BMP, WEBP, TIFF): white lets light through, black blocks it, colors
   cast colored light. "Thumbnails replace:" chooses whether a click replaces the main image or the overlay; you can also right-click a
-  thumbnail and choose.
-- **Preview on the left**: "3D" shows the light, the beam, the slide (teal frame, the short line marks its top) and what lands on the character;
+  thumbnail and choose. A GIF among your custom images can be played like a projector: tick **Play GIF** in the lighting window's "Pattern" fold.
+
+![Adjust the slide](images/en/tut-gobo-adjust.png)
+
+- **Preview on the left** (Adjust the slide): "3D" shows the light, the beam, the slide (teal frame, the short line marks its top) and what lands on the character;
   drag to orbit, scroll to zoom. "Flat" shows the whole beam the light casts: drag to move the slide, scroll to resize, right-click to recenter.
 - **"Slide" tab**:
   - **Position**: how far the slide is from the light (0% at the light, 100% at the character). At the same size, closer to the light means
@@ -352,19 +414,19 @@ so adjusting it never moves, turns or dims the light itself.
 
 ## 15. Framing and screenshots
 
-The crop button in the second toolbar row.
+Click **Composition** in the main window's left navigation; **Pop out** at the top right opens it as its own window.
 
 ![Composition and screenshots](images/en/tut-composition.png)
 
 - **Show framing guide** draws a frame of the chosen aspect ratio over the game, dims the outside and can add guides such as the rule of thirds; switch between landscape and portrait.
 - **Fit to photo** takes the ratio and orientation from the photo; with the photo ratio you can still force landscape or portrait (the ratio is flipped and part of the photo is cropped). "Photo reference" overlays the photo inside the frame so you can line up the camera; you can also overlay the skeleton recognized from it.
 - In GPose it shows and sets the **equivalent full-frame focal length** (the 35 mm, 85 mm photographers talk about).
-- **Screenshot** captures the game's own render inside the frame, saved to Documents\Posegraph\Screenshots by default; the button next to it opens the folder.
-- When the camera was matched with roll right / roll left (see section 11), the framing guide and photo reference lie on their side and screenshots are turned back upright automatically; the window shows a note, and "Back to normal" only changes the guide and screenshots.
+- **Screenshot** captures the game's own render inside the frame, saved to Documents\Posegraph\Screenshots by default; the button next to it opens the folder. The screenshot folder and "ReShade compatible" are under the cog on the right.
+- When the camera was matched with roll right / roll left (see section 11), the framing guide and photo reference lie on their side and screenshots are turned back upright automatically; the page shows a note, and "Back to normal" only changes the guide and screenshots.
 
 ## 16. Video motion (beta)
 
-Recognize the motion in a video frame by frame and play it in GPose like an animation, then correct it. The film button in the second toolbar row opens the video window.
+Recognize the motion in a video frame by frame and play it in GPose like an animation, then correct it. Click **Video** in the main window's left navigation; **Pop out** at the top right opens it as its own window. The page follows three steps: ① open a video or clip, ② choose the range and people and start, ③ play and correct.
 
 **Recognize**
 
@@ -490,7 +552,7 @@ from a single photo. The editor has two ways to put the hand there:
 Recommended use of "Place on body part": **first pose the hand roughly near the spot with the palm facing it, then click
 "Place on body part"**. It only refines your pose, keeping your hand direction and elbow as much as possible with the elbow hanging
 naturally; it moves only that arm and never bends or turns the body. When the spot is out of reach, or only reachable by twisting the
-wrist / shoulder unnaturally, nothing moves and the status line explains why (e.g. use the other hand, move the two closer, pose the
+wrist / shoulder unnaturally, nothing moves and the status text at the bottom of the main window explains why (e.g. use the other hand, move the two closer, pose the
 hand roughly there first). Not happy? Ctrl+Z.
 
 While a hand rests on a surface, **P** pins it to the surface (diamond marker): on your own body the hand then follows when you turn
@@ -526,7 +588,7 @@ system-managed, or restart the game and close programs you don't need before rec
 "Edit in game" and let hand snapping or "Place on body part" put it on ([section 19](#19-hand-snapping-and-place-on-body-part-experimental)),
 or select the joint on the 3D tab and adjust it by hand.
 
-**"Place on body part" does nothing and the status line says it can't reach / turn**
+**"Place on body part" does nothing and says it can't reach / turn**
 It moves only that arm and never bends the body or twists joints to get there. Use the other hand, or pose the hand roughly near the
 spot with the palm facing it first.
 
@@ -540,17 +602,17 @@ That's the depth ambiguity of a single photo. A side view as an extra view fixes
 Tuning → Stance → turn off "Snap to ground".
 
 **Wrong race**
-Pick it manually in the race dropdown at the right of the third toolbar row (happens with race-changing mods or Customize+).
+Pick it manually in the race dropdown at the right of the Recognize page's second row (happens with race-changing mods or Customize+).
 
 **Fingers are off**
-Fingers are more accurate with the IVCS skeleton. Without it the IVCS icon is yellow and the third finger joint's bend is folded into the second.
+Fingers are more accurate with the IVCS skeleton. Without it the IVCS item in the status dot's panel is yellow and the third finger joint's bend is folded into the second.
 
 More questions? Ask on [Discord](https://discord.gg/2z6KdPgacj), in the [QQ group](https://qm.qq.com/q/TGuxNR7auq) or open a [GitHub issue](https://github.com/extrant/Posegraph/issues).
 
 ## 22. Community & support
 
-Everything in Posegraph is free; support is entirely optional. In the plugin, click the **heart** at the top right of the main
-window or **About & support** at the bottom of Settings:
+Everything in Posegraph is free; support is entirely optional. In the plugin, click **Support** at the bottom of the main window's navigation
+or **About & support** at the bottom of Settings:
 
 ![Support Posegraph](images/en/tut-support.png)
 

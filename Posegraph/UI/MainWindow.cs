@@ -73,12 +73,6 @@ public sealed partial class MainWindow : Window, IDisposable
     /// <summary>导出游戏表情数据（/posegraph facedump，由 Plugin 接上）。</summary>
     public Action? DumpFaceData { get; set; }
 
-    /// <summary>打开 / 关闭构图与截图窗口（由 Plugin 接上）。</summary>
-    public Action? ToggleComposition { get; set; }
-
-    /// <summary>打开 / 关闭视频窗口（由 Plugin 接上）。</summary>
-    public Action? ToggleVideo { get; set; }
-
     /// <summary>导出到 Blender（由 Plugin 接上，只有 Debug 版有；没接上时不显示按钮）：返回导出的文件夹，失败时抛异常（消息给用户看）。</summary>
     public Func<Task<string>>? ExportBlender { get; set; }
 
@@ -215,7 +209,7 @@ public sealed partial class MainWindow : Window, IDisposable
         _preset = config.DefaultPreset;
         _params = LoadParams(_preset);
 
-        Size = new Vector2(420, 560);
+        Size = new Vector2(520, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(330, 260), MaximumSize = new Vector2(4000, 4000) };
 
@@ -233,11 +227,7 @@ public sealed partial class MainWindow : Window, IDisposable
 
     public override void OnClose() => Closed?.Invoke();
 
-    public void OpenSettings()
-    {
-        IsOpen = true;
-        _selectTab = 4;
-    }
+    public void OpenSettings() => ShowPage(Page.Settings);
 
     public void Dispose()
     {
@@ -450,95 +440,6 @@ public sealed partial class MainWindow : Window, IDisposable
         return clicked && enabled;
     }
 
-    private void DrawStatusBar()
-    {
-        // Brio
-        var brio = _pi.InstalledPlugins.FirstOrDefault(p => p.InternalName == "Brio");
-        var brioIpc = brio is { IsLoaded: true } && _brio.IsAvailable();
-        if (brio is null) StatusIcon(FontAwesomeIcon.TimesCircle, Red, Loc.T("Brio：未安装"));
-        else if (!brio.IsLoaded) StatusIcon(FontAwesomeIcon.PauseCircle, Yellow, Loc.F("Brio {0}：已安装但未启用", brio.Version));
-        else StatusIcon(FontAwesomeIcon.CheckCircle, brioIpc ? Green : Yellow,
-                        brioIpc ? Loc.F("Brio {0}：可用", brio.Version) : Loc.F("Brio {0}：已启用，IPC 暂不可用", brio.Version));
-
-        // GPose
-        StatusIcon(FontAwesomeIcon.Camera, _clientState.IsGPosing ? Green : Grey,
-                   _clientState.IsGPosing ? Loc.T("GPose：已进入") : Loc.T("GPose：未进入（只能预览和导出，不能应用到角色）"));
-
-        // IVCS（选中角色时读一次游戏姿势判断，之后每次读参考姿势时更新）
-        if (_clientState.IsGPosing && _actorIvcs is { } ivcs)
-            StatusIcon(FontAwesomeIcon.HandPaper, ivcs ? Green : Yellow,
-                       ivcs ? Loc.T("IVCS：已加载") : Loc.T("IVCS：未检测到（手指第三节的弯曲已合并到第二节；装上 IVCS 手指会更准）"));
-
-        // 后端
-        var (icon, color, tip) = BackendState();
-        StatusIcon(icon, color, tip);
-
-        // 显存 / 内存
-        var vramOk = ModelReady || _probe.VramFreeMB >= SystemProbe.RequiredVramMB || _config.BackendDevice == "cpu";
-        var vramText = _probe.VramFreeMB is { } free
-            ? Loc.F("{0}\n显存可用 {1:0.0} / {2:0.0} GB", _probe.GpuName, free / 1024f, _probe.VramTotalMB / 1024f)
-            : _probe.GpuError ?? Loc.T("读取中…");
-        vramText += ModelReady ? Loc.F("\n模型已加载（{0}）", DeviceLabel(_health?.Model.Device))
-            : _config.BackendDevice == "cpu" ? Loc.T("\n识别设备：CPU（不占显存）")
-            : Loc.F("\nGPU 识别约需 {0:0.0} GB", SystemProbe.RequiredVramMB / 1024f) + (vramOk ? ""
-                : _config.BackendDevice == "auto" ? Loc.T("，当前不足：将自动改用 CPU（约 10 秒/张）")
-                : Loc.T("，当前不足：显存溢出到共享内存后识别会极慢，游戏也可能崩溃。建议在设置里改为“自动”或“CPU”"));
-        StatusIcon(FontAwesomeIcon.Microchip, _probe.VramFreeMB is null ? Grey : vramOk ? Green : Yellow, vramText);
-        var ramOk = ModelReady || _probe.RamAvailMB >= SystemProbe.RequiredRamMB;
-        StatusIcon(FontAwesomeIcon.Memory, _probe.RamTotalMB == 0 ? Grey : ramOk ? Green : Yellow,
-                   Loc.F("内存可用 {0:0.0} / {1:0.0} GB", _probe.RamAvailMB / 1024f, _probe.RamTotalMB / 1024f) +
-                   (ramOk ? "" : Loc.F("\n加载模型约需 {0:0.0} GB，当前不足", SystemProbe.RequiredRamMB / 1024f)));
-
-        // 右侧：后端开关、模型加载/释放、交流与赞助、设置。按实际图标宽度靠右（图标按钮宽 = 图标宽 + 两边内边距，
-        // 比控件行高宽的图标按行高算会把最右边的设置按钮挤出窗口）
-        FontAwesomeIcon[] rightIcons =
-        [
-            BackendOnline || _process.IsRunning ? FontAwesomeIcon.PowerOff : FontAwesomeIcon.Plug,
-            ModelReady ? FontAwesomeIcon.Eject : FontAwesomeIcon.Download,
-            FontAwesomeIcon.Heart, FontAwesomeIcon.Cog,
-        ];
-        var rightWidth = (rightIcons.Length - 1) * ImGui.GetStyle().ItemSpacing.X;
-        using (ImRaii.PushFont(UiBuilder.IconFont))
-            foreach (var rightIcon in rightIcons)
-                rightWidth += ImGui.CalcTextSize(rightIcon.ToIconString()).X + ImGui.GetStyle().FramePadding.X * 2;
-        var right = ImGui.GetContentRegionMax().X - rightWidth;
-        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), right));
-        if (BackendOnline || _process.IsRunning)
-        {
-            if (IconButton("##stopBackend", FontAwesomeIcon.PowerOff, Loc.T("停止后端（释放显存与内存）")))
-                StopBackend();
-        }
-        else
-        {
-            var problem = BackendProcess.Validate(_config);
-            var resources = _probe.RamAvailMB < SystemProbe.RequiredRamMB ? Loc.T("\n注意：当前可用内存低于建议值") : "";
-            if (IconButton("##startBackend", FontAwesomeIcon.Plug, problem ?? Loc.T("启动识别后端") + resources))
-            {
-                if (problem is null) StartBackend();
-                else
-                {
-                    SetError(problem);
-                    _selectTab = 4;
-                }
-            }
-        }
-        ImGui.SameLine();
-        if (ModelReady)
-        {
-            if (IconButton("##unload", FontAwesomeIcon.Eject, Loc.T("释放模型显存（下次识别会重新加载）")))
-                _ = Run(async () => { await _client.UnloadModelAsync(); SetStatus(Loc.T("已释放模型")); });
-        }
-        else if (IconButton("##load", FontAwesomeIcon.Download, Loc.T("预加载模型"), BackendOnline && _health?.Model.Loading != true))
-            _ = Run(async () => { await _client.LoadModelAsync(); SetStatus(Loc.T("模型加载中…")); });
-        ImGui.SameLine();
-        using (ImRaii.PushColor(ImGuiCol.Text, Community.Heart))
-            if (IconButton("##support", FontAwesomeIcon.Heart, Loc.T("交流群与赞助（所有功能免费，赞助自愿）")))
-                ShowSupport?.Invoke();
-        ImGui.SameLine();
-        if (IconButton("##settings", FontAwesomeIcon.Cog, Loc.T("设置")))
-            _selectTab = 4;
-    }
-
     private (FontAwesomeIcon, Vector4, string) BackendState()
     {
         if (_health is { } h)
@@ -648,6 +549,7 @@ public sealed partial class MainWindow : Window, IDisposable
     public void OpenImage(string path)
     {
         IsOpen = true;
+        _page = Page.Recognize;
         _selectTab = 0;
         Recognize(path);
     }
@@ -1133,9 +1035,6 @@ public sealed partial class MainWindow : Window, IDisposable
     /// <summary>打开姿势编辑器教程（由 Plugin 接上）；参数 true 表示第一次用，要按住 5 秒才能关。</summary>
     public Action<bool>? ShowEditorTutorial { get; set; }
 
-    /// <summary>打开 / 关闭角色列表（由 Plugin 接上）。</summary>
-    public Action? ToggleSplit { get; set; }
-
     /// <summary>拖到主窗口的图片 / 文件夹：复制进图库当前文件夹，打开第一张，其余加入批量识别。</summary>
     private void OpenDropped(IReadOnlyCollection<string> files, IReadOnlyCollection<string> dirs)
     {
@@ -1205,27 +1104,9 @@ public sealed partial class MainWindow : Window, IDisposable
         RefreshActors();
         DragSource();
 
-        DrawStatusBar();
-        DrawToolbar();
         PollBrioEdits();
-        DrawBrioEditsBanner();
-
-        // 底栏：按钮一行 + 状态文字（按宽度换行，最多占四行）
-        var statusH = ImGui.CalcTextSize(_statusText, false, ImGui.GetContentRegionAvail().X).Y;
-        var footer = ImGui.GetFrameHeightWithSpacing() + Math.Min(statusH, ImGui.GetTextLineHeight() * 4) + ImGui.GetStyle().ItemSpacing.Y;
-        if (ImGui.BeginTabBar("##tabs"))
-        {
-            Tab(0, Loc.T("图像"), DrawImageTab, footer);
-            Tab(1, "3D", DrawStickTab, footer);
-            Tab(2, Loc.T("调整"), DrawTuningTab, footer);
-            var warnings = _result?.Warnings.Length ?? 0;
-            Tab(3, warnings > 0 ? Loc.F("提示 ({0})###warn", warnings) : Loc.T("提示###warn"), DrawWarningsTab, footer);
-            Tab(4, Loc.T("设置"), DrawSettingsTab, footer);
-            _selectTab = null;
-            ImGui.EndTabBar();
-        }
-        DrawFooter();
-        HandleParamsShortcuts();
+        DrawNavAndPage();
+        if (_page == Page.Recognize) HandleParamsShortcuts();   // 视频页有自己的 Ctrl+Z
         TrackParamsHistory();
         _fileDialog.Draw();
     }
@@ -1358,9 +1239,6 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private void DrawToolbar()
     {
-        if (IconButton("##open", FontAwesomeIcon.Images, Loc.T("图库：导入、分类、批量识别（双击图片打开到这里），也可以把图片拖到图像页")))
-            ToggleLibrary?.Invoke();
-        ImGui.SameLine();
         if (IconButton("##again", FontAwesomeIcon.Redo, Loc.T("重新识别当前图片（不用识别缓存）"), _imagePath is not null && !_recognizing))
             Recognize(_imagePath!, true);
         ImGui.SameLine();
@@ -1383,18 +1261,6 @@ public sealed partial class MainWindow : Window, IDisposable
             if (_imagePath is { } path) AuxMenu!.Draw(path, [], (text, color) => SetStatus(text, color));
             ImGui.EndPopup();
         }
-        ImGui.SameLine();
-        if (IconButton("##split", FontAwesomeIcon.Users, Loc.T("角色列表（拆分模式）：多个角色各绑一张图，一起应用"), ToggleSplit is not null))
-            ToggleSplit!();
-        ImGui.SameLine();
-        if (IconButton("##lighting", FontAwesomeIcon.Lightbulb, Loc.T("灯光：一键给当前角色打光，跟着脸和镜头摆"), ToggleLighting is not null))
-            ToggleLighting!();
-        ImGui.SameLine();
-        if (IconButton("##composition", FontAwesomeIcon.CropAlt, Loc.T("构图与截图：构图框、等效焦距、一键截图"), ToggleComposition is not null))
-            ToggleComposition!();
-        ImGui.SameLine();
-        if (IconButton("##video", FontAwesomeIcon.Film, Loc.T("视频：逐帧识别视频里的动作和镜头，在游戏里播放"), ToggleVideo is not null))
-            ToggleVideo!();
         if (ExportBlender is not null)
         {
             ImGui.SameLine();
@@ -1524,7 +1390,7 @@ public sealed partial class MainWindow : Window, IDisposable
         ImGui.SameLine();
         DrawFocalButton();   // 照片焦距：复刻镜头的视角和远近按它来
         ImGui.SameLine();
-        if (IconButton("##restore", FontAwesomeIcon.Undo, Loc.T("还原为第一次应用前的姿势"), _currentSignature is not null && _backups.ContainsKey(_currentSignature) && _clientState.IsGPosing))
+        if (IconButton("##restore", FontAwesomeIcon.History, Loc.T("还原为第一次应用前的姿势"), _currentSignature is not null && _backups.ContainsKey(_currentSignature) && _clientState.IsGPosing))
             Restore();
         ImGui.SameLine();
         if (IconButton("##export", FontAwesomeIcon.Save, Loc.T("导出 Brio 姿势文件（.pose）"), hasResult))
@@ -1536,14 +1402,15 @@ public sealed partial class MainWindow : Window, IDisposable
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.F("带预览图和标签存进 Brio 的姿势库（Brio 资料库里直接能用）", BrioPoseLibrary.Folder));
             ImGui.EndPopup();
         }
-        ImGui.SameLine();
         var autoPush = _config.PushOnRelease;
-        if (ImGui.Checkbox("##autopush", ref autoPush))
+        var autoLabel = Loc.T("松手自动套用");
+        UiText.SameLineIfFits(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(autoLabel).X);
+        if (ImGui.Checkbox(autoLabel, ref autoPush))
         {
             _config.PushOnRelease = autoPush;
             _pi.SavePluginConfig(_config);
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("松开滑杆时自动应用到角色"));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("松开滑杆、改完 3D 偏移时自动应用到角色；关掉就只在点 ▶ 时应用"));
 
         // 状态可能很长（辅助视角说明、错误信息）：按宽度换行，底栏高度跟着变（见 Draw 里的 footer）
         using (ImRaii.PushColor(ImGuiCol.Text, _statusColor))
@@ -1776,13 +1643,10 @@ public sealed partial class MainWindow : Window, IDisposable
         if (ImGui.SliderFloat(Loc.T("强度"), ref strength, 0f, 2f, "%.2f")) _params.FaceStrength = strength;
         if (ImGui.IsItemDeactivatedAfterEdit()) RequestRetarget(_config.PushOnRelease);
         ItemTip(Loc.T("所有表情的幅度倍数：照片表情不明显时调大，夸张时调小"));
-        // 分项权重默认展开、用强调色：哪一块不像就单独调哪一块，比整体强度好用（用户特别要求突出）
-        ImGui.SetNextItemOpen(true, ImGuiCond.FirstUseEver);
-        bool open;
-        using (ImRaii.PushColor(ImGuiCol.Text, Blue))
-            open = ImGui.TreeNode(Loc.T("分项权重（推荐）：哪一块不像就单独调哪一块") + "###faceGains");
-        if (open)
-        {
+        // 分项权重一直显示、用强调色：哪一块不像就单独调哪一块，比整体强度好用（用户特别要求突出）。
+        // 已经在「面部表情」折叠区里，不再套一层折叠（折叠不嵌套）
+        UiText.Fit(Loc.T("分项权重（推荐）：哪一块不像就单独调哪一块"), Blue);
+        using (ImRaii.PushIndent())
             foreach (var (key, label, tip) in FaceGroups)
             {
                 var v = _params.FaceGain(key);
@@ -1790,8 +1654,6 @@ public sealed partial class MainWindow : Window, IDisposable
                 Slider($"{Loc.T(label)}##face{key}", ref v, 0, 2, "%.2f", 1, Loc.T(tip) + Loc.T("\n和上面的强度相乘；再大也不会超过游戏里这块能动的范围"));
                 if (v != before) _params.FaceGains[key] = v;
             }
-            ImGui.TreePop();
-        }
         if (_result?.Face is not { } info) return;
         if (info.Applied)
         {
@@ -1836,20 +1698,25 @@ public sealed partial class MainWindow : Window, IDisposable
             SetStatus(Loc.T("已保存这张图的修正"), Green);
         }
         ImGui.SameLine();
+        DrawParamsUndoRedo();
+        ImGui.SameLine();
+        var offsets = _params.Offsets.Count(kv => kv.Value.Any(v => v != 0));
+        var detail = Loc.F("（偏移 {0} 处，调整 {1} 项）", offsets, ChangedTuning());
+        // 「删除保存的修正」放到这一行最右边，不和「保存」挨着（危险操作放远）
+        float trashWidth;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            trashWidth = ImGui.CalcTextSize(FontAwesomeIcon.Trash.ToIconString()).X + ImGui.GetStyle().FramePadding.X * 2;
+        var room = ImGui.GetContentRegionAvail().X - trashWidth - ImGui.GetStyle().ItemSpacing.X * 2;
+        ImGui.AlignTextToFramePadding();
+        if (unsaved) UiText.Fit((saved ? Loc.T("有未保存的修改") : Loc.T("未保存")) + detail, Yellow, room);
+        else UiText.Fit((saved ? Loc.T("已保存修正") : Loc.T("默认值")) + detail, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], room);
+        ImGui.SameLine(ImGui.GetContentRegionMax().X - trashWidth);
         if (IconButton("##clearFix", FontAwesomeIcon.Trash, Loc.T("删除这张图保存的修正（当前调整不变）"), saved))
         {
             Library.DeleteCorrection(sha1!);
             _savedFix = null;
             SetStatus(Loc.T("已删除这张图保存的修正"), Yellow);
         }
-        ImGui.SameLine();
-        DrawParamsUndoRedo();
-        ImGui.SameLine();
-        var offsets = _params.Offsets.Count(kv => kv.Value.Any(v => v != 0));
-        var detail = Loc.F("（偏移 {0} 处，调整 {1} 项）", offsets, ChangedTuning());
-        ImGui.AlignTextToFramePadding();
-        if (unsaved) Fit((saved ? Loc.T("有未保存的修改") : Loc.T("未保存")) + detail, Yellow);
-        else Fit((saved ? Loc.T("已保存修正") : Loc.T("默认值")) + detail, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
         if (_auxViews.Length == 0) return;
         if (ImGui.Checkbox(Loc.F("使用辅助视角（{0} 张）", _auxViews.Length), ref _useAux)) RequestRetarget(_config.PushOnRelease);
         if (ImGui.IsItemHovered())
@@ -2327,7 +2194,9 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private void DrawSettingsTab()
     {
+        // 分组：常用 / 识别 / 后端 / 关于（设置和任务分开；后端的路径、端口、日志集中在一处）
         var changed = false;
+        SettingsSection(Loc.T("常用"), first: true);
         ImGui.SetNextItemWidth(200);
         var langLabel = Loc.Languages.FirstOrDefault(l => l.Key == _config.Language).Label ?? _config.Language;
         if (ImGui.BeginCombo(Loc.T("语言 / Language"), _config.Language == "auto" ? Loc.T(langLabel) : langLabel))
@@ -2344,9 +2213,26 @@ public sealed partial class MainWindow : Window, IDisposable
         ItemTip(Loc.T("自动：游戏客户端是中文时用中文，否则看 Dalamud 界面语言，都不是中文则用英文"));
         ImGui.SameLine();
         if (ImGui.SmallButton(Loc.F("更新日志（{0}）", UpdateWindow.Current))) ShowChangelog?.Invoke();
+        changed |= Check(Loc.T("识别完成后立即应用到角色"), _config.PushAfterRecognize, v => _config.PushAfterRecognize = v);
+        changed |= Check(Loc.T("进入 GPose 且 Brio 就绪时自动打开界面"), _config.AutoOpenInGpose, v => _config.AutoOpenInGpose = v,
+                         Loc.T("自动打开的界面在退出 GPose 时自动关闭；用指令或插件列表打开的不会关闭"));
+        changed |= Check(Loc.T("游戏界面隐藏时仍显示"), _config.ShowWhenUiHidden, v =>
+        {
+            _config.ShowWhenUiHidden = v;
+            Plugin.ApplyUiHide(_pi, _config);
+        }, Loc.T("关闭时与游戏界面一起隐藏（如 GPose 里隐藏界面截图）。界面不显示时可以打开试试"));
 
-        ImGui.Separator();
-        ImGui.TextDisabled(Loc.T("识别后端（backend）"));
+        SettingsSection(Loc.Lang == "en" ? "Recognition" : "识别");   // 「识别」的现有译文是 Recognizing（进度），这里单写
+        var modelChanged = DrawDeviceSettings();
+        using (ImRaii.Disabled(_config.ReleaseAfter == 0))
+            changed |= Check(Loc.T("启动后预加载模型"), _config.PreloadModel, v => _config.PreloadModel = v,
+                             Loc.T("首次识别不用等加载；“识别后立即释放”时无效"));
+        if (modelChanged && BackendOnline)
+            _ = Run(async () => { await _client.ConfigureAsync(_config); SetStatus(Loc.T("已更新识别设备设置（下次加载生效）")); });
+        changed |= modelChanged;
+        Wrapped(Loc.T("识别设备、模型释放、快速识别：下次加载模型时生效；深度辅助：重新识别后才看得到"), Grey);
+
+        SettingsSection(Loc.T("识别后端（backend）"));
         if (ImGui.Button(Loc.T("选择一键包目录…")))
             _fileDialog.OpenFolderDialog(Loc.T("选择一键包解压后的目录"), (ok, path) =>
             {
@@ -2401,28 +2287,8 @@ public sealed partial class MainWindow : Window, IDisposable
         if (ImGui.InputInt(Loc.T("后端端口"), ref port, 0)) { _config.BackendPort = Math.Clamp(port, 1024, 65535); changed = true; }
 
         changed |= Check(Loc.T("插件加载时自动启动后端"), _config.AutoStartBackend, v => _config.AutoStartBackend = v);
-        var modelChanged = DrawDeviceSettings();
-        using (ImRaii.Disabled(_config.ReleaseAfter == 0))
-            changed |= Check(Loc.T("启动后预加载模型"), _config.PreloadModel, v => _config.PreloadModel = v,
-                             Loc.T("首次识别不用等加载；“识别后立即释放”时无效"));
-        if (modelChanged && BackendOnline)
-            _ = Run(async () => { await _client.ConfigureAsync(_config); SetStatus(Loc.T("已更新识别设备设置（下次加载生效）")); });
-        changed |= modelChanged;
         changed |= Check(Loc.T("退出时关闭插件启动的后端"), _config.StopBackendOnExit, v => _config.StopBackendOnExit = v);
 
-        ImGui.Separator();
-        ImGui.TextDisabled(Loc.T("操作"));
-        changed |= Check(Loc.T("松开滑杆时自动应用到角色"), _config.PushOnRelease, v => _config.PushOnRelease = v);
-        changed |= Check(Loc.T("识别完成后立即应用到角色"), _config.PushAfterRecognize, v => _config.PushAfterRecognize = v);
-        changed |= Check(Loc.T("进入 GPose 且 Brio 就绪时自动打开界面"), _config.AutoOpenInGpose, v => _config.AutoOpenInGpose = v,
-                         Loc.T("自动打开的界面在退出 GPose 时自动关闭；用指令或插件列表打开的不会关闭"));
-        changed |= Check(Loc.T("游戏界面隐藏时仍显示"), _config.ShowWhenUiHidden, v =>
-        {
-            _config.ShowWhenUiHidden = v;
-            Plugin.ApplyUiHide(_pi, _config);
-        }, Loc.T("关闭时与游戏界面一起隐藏（如 GPose 里隐藏界面截图）。界面不显示时可以打开试试"));
-
-        ImGui.Separator();
         Wrapped(Loc.F("Posegraph HTTP（127.0.0.1:{0}，复刻镜头需要）：{1}", _config.Port, (_server.IsRunning ? Loc.T("运行中") : Loc.T("已停止"))),
                 ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
         if (ImGui.SmallButton(_server.IsRunning ? Loc.T("停止") : Loc.T("启动")))
@@ -2435,9 +2301,8 @@ public sealed partial class MainWindow : Window, IDisposable
             }
         }
 
-        if (changed) _pi.SavePluginConfig(_config);
 
-        DrawAboutSection();
+        if (changed) _pi.SavePluginConfig(_config);
 
         if (ImGui.CollapsingHeader(Loc.T("后端日志")))
         {
@@ -2448,13 +2313,26 @@ public sealed partial class MainWindow : Window, IDisposable
                 ImGui.TextUnformatted(line);
             if (ImGui.GetScrollY() >= ImGui.GetScrollMaxY()) ImGui.SetScrollHereY(1);
         }
+
+        DrawAboutSection();
+    }
+
+    /// <summary>设置页分组标题：留白 + 灰字 + 分隔线。</summary>
+    private static void SettingsSection(string title, bool first = false)
+    {
+        if (!first)
+        {
+            ImGui.Spacing();
+            ImGui.Spacing();
+        }
+        ImGui.TextDisabled(title);
+        ImGui.Separator();
     }
 
     /// <summary>设置页「关于与支持」：交流群、赞助、项目主页。</summary>
     private void DrawAboutSection()
     {
-        ImGui.Separator();
-        ImGui.TextDisabled(Loc.T("关于与支持"));
+        SettingsSection(Loc.T("关于与支持"));
         Wrapped(Loc.T("Posegraph 所有功能都免费，赞助纯属自愿。有问题、想要新功能，欢迎来交流群。"), Grey);
         Community.LinkButton(FontAwesomeIcon.Users, Loc.T("QQ 群"), Community.QqGroup, Community.QqColor);
         UiText.SameLineIfFits(UiText.IconButtonWidth("Discord"));

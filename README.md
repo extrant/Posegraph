@@ -17,6 +17,8 @@ Posegraph is a Dalamud plugin with a local AI backend. Pick an image in game, an
 3D body pose with Meta's [SAM 3D Body](https://github.com/facebookresearch/sam-3d-body), retargets it onto the
 FFXIV skeleton of your race, and the plugin applies it to your GPose actor through [Brio](https://github.com/Etheirys/Brio).
 
+**Even if you'd rather not use pose recognition, Posegraph gives you a powerful lighting workspace with plenty of presets.** (See [tutorial section 14: Lighting](docs/tutorial/README.md#14-lighting).)
+
 ```
 Posegraph plugin (in game, ImGui)  ── HTTP (127.0.0.1) ──►  Posegraph backend (local Python)
   status, image picker, overlays,                            SAM 3D Body recognition (once per image)
@@ -46,7 +48,7 @@ Posegraph plugin (in game, ImGui)  ── HTTP (127.0.0.1) ──►  Posegraph 
 - **Facial expressions (beta)**: the photo's expression becomes the game's face bones, at the photo's actual amount and within the game's limits;
   eyelids, brows, mouth, jaw and gaze can be tuned separately, and face capture also corrects the head direction.
 - **Keep Brio edits in the library**: bones you change in Brio after applying become this image's correction in one click.
-- **Lighting**: 11 one-click lighting setups plus "Match the photo" (estimates the key light and colors from the photo), placed around the character and camera with full-body coverage, saved with gallery images, and a separate 3D window for adjusting each light and adding effects; several people can share one set of lights or get one each (with any set adjustable on its own); lights take any color, and spot / area lights can carry a gobo that casts windows, stained glass, leaves and more (slide position, size, tilt and blur adjustable, with a second layer, 27 blend modes and your own images).
+- **Lighting** (works without pose recognition): 53 one-click setups (portrait / cinematic / scenes, searchable, with a ball previewing each on a face) plus "Match the photo" (estimates the key light and colors from the photo), placed around the character and camera with full-body coverage and saved with gallery images; drag lights right in the game view or in the 3D lighting window; point, spot, area and tube lights plus fixtures such as softbox, beauty dish, window light and practical light, with per-light falloff, shadows and highlights and effects such as flicker, pulse, strobe and lightning; several people can share one set of lights or get one each (with any set adjustable on its own); lights take any color, and spot / area lights can carry a gobo that casts windows, stained glass, leaves and more (slide position, size, tilt and blur adjustable, with a second layer, 27 blend modes, your own images and GIFs).
 - **Framing and screenshots**: framing guide, guides, equivalent full-frame focal length, photo overlay, one-click screenshots of the game's own render.
 - **Video motion (beta)**: recognizes the motion, expressions and camera movement of a video frame by frame and plays it in GPose (camera-following or walking through the scene, several camera styles); several people at once; timeline corrections (keep bones changed in Brio as keyframes, copy and paste them to other frames); the video's music in sync.
 - **Pose in the game**: *Edit in game* on the 3D tab lets you drag control points on the character in GPose — IK for hands and feet,
@@ -96,7 +98,7 @@ and add `Posegraph.dll` under *Dev Plugin Locations*.
 
 1. `/posegraph` opens the main window.
 2. *Settings* → **Choose backend package folder…** → select the install folder (skip this if the installer already filled it in).
-3. Click the **plug** icon in the status bar to start the backend. Optionally enable *Start the backend when the plugin loads*.
+3. Click the **status dot** at the bottom of the main window's left navigation and then *Start backend*. Optionally enable *Start the backend when the plugin loads* in Settings.
 
 ### Updating
 
@@ -119,16 +121,16 @@ and add `Posegraph.dll` under *Dev Plugin Locations*.
 
 ## Usage
 
-1. Enter GPose and select the actor (or pick one in the actor list, which shows players, actors created in Brio
+1. Enter GPose and select the actor (or pick one in the Recognize page's actor dropdown, which shows players, actors created in Brio
    and humanoid NPCs such as retainers).
-2. Open the library (pictures icon) and double-click an image, or drag an image onto the *Image* tab
+2. Open the library (*Library* in the left navigation) and double-click an image, or drag an image onto the *Image* tab
    (jpg, png, webp, bmp, gif first frame, tiff, avif). Dragged images are not added to the library; after recognition,
-   the folder + button saves the image to the library together with your 3D / tuning corrections.
+   *Save to library* at the top of the Recognize page saves the image to the library together with your 3D / tuning corrections.
 3. The first recognition loads the model (about 10–20 s); after that a recognition takes a few seconds.
    Results are cached by file content, so opening a recognized image again is instant.
 4. Check the overlay (*Image* tab: green = detected skeleton, orange = FFXIV skeleton) and the *3D* tab.
 5. Tune on the *Tuning* tab, read the *Hints* tab, then **Apply** (▶). Use the camera button to match the photo camera,
-   ↶ to restore the pose from before the first apply, and the disk button to export a `.pose` file or save it to the
+   the clock button to restore the pose from before the first apply, and the disk button to export a `.pose` file or save it to the
    Brio pose library.
 
 ### Edit in game
@@ -155,8 +157,10 @@ set to 2–8, several images in a batch share one model and run together (about 
 single images and auxiliary views are always one at a time. The backend lowers the count to fit free VRAM / RAM, and falls back to one at a time
 (with a single notice) if the shared model is unavailable. See [parallel recognition notes](docs/parallel-recognition.md).
 
-Status bar icons, left to right: Brio, GPose, IVCS (shown once an actor is selected in GPose), backend, VRAM, RAM;
-hover for details.
+The main window has a navigation on the left: Recognize, Characters (several actors, merge), Composition and Video are pages
+that can be popped out into their own windows; Lighting and Library are separate windows. The status dot at the bottom sums up
+Brio, GPose, IVCS (shown once an actor is selected in GPose), backend, VRAM and RAM and names the problem when something is wrong;
+click it for details and to start / stop the backend.
 
 ### Settings
 
@@ -167,7 +171,7 @@ hover for details.
 | Batch recognition concurrency (experimental) | 1 | Batch recognition only; 2–8 share one model and run together. Effective next batch; 1 = one at a time |
 | Unload model | Right after recognition | Frees VRAM/RAM for the game; the next recognition reloads the model (~5–10 s) |
 | Keep MHR on the CPU | On | Saves ~750 MB VRAM in GPU mode, ~0.5 s slower |
-| Apply when a slider is released | On | Turn off to apply manually |
+| Auto-apply (bottom of the Recognize page) | On | Applies when you release a slider; turn off to apply manually |
 
 ### Races
 
@@ -179,11 +183,11 @@ hover for details.
 | Lalafell | Lalafell ♂ / ♀ | fixed in 0.3.2, awaiting a retest in game |
 | Female skeletons | all | checked offline, awaiting a retest in game |
 
-If the detected race is wrong (race-changing mods, Customize+ scaling), choose it manually in the race list next to the actor list.
+If the detected race is wrong (race-changing mods, Customize+ scaling), choose it manually in the race list next to the Recognize page's actor dropdown.
 The choice is remembered per actor for the GPose session; switching between actors does not clear their poses in Brio.
 
 The skeleton data comes from IVCS. Actors without the IVCS skeleton work too: the bend of each finger's third joint is
-merged into the second, and the IVCS icon in the status bar turns yellow.
+merged into the second, and the IVCS item in the status dot's panel turns yellow.
 
 ## Known limitations
 
@@ -264,7 +268,7 @@ Everything in Posegraph is free; support is entirely optional. Questions or feat
 
 <img src="docs/images/wechat-sponsor.jpg" alt="WeChat tip code" width="240">
 
-In the plugin you find these under the heart in the main toolbar and in *Settings → About & support*.
+In the plugin you find these under *Support* in the main window's navigation and in *Settings → About & support*.
 
 ## License
 

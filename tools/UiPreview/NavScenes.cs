@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Posegraph.UI;
+
+namespace UiPreview;
+
+/// <summary>
+/// 0.9.0 主窗口左侧导航：各页截图（MAIN_W 改窗口宽度看窄窗口只剩图标的样子）；
+/// main-popped：角色页弹出成独立窗口；main-status：状态点弹出层。
+/// </summary>
+internal static class NavScenes
+{
+    private static void Prepare(App app, MainWindow.Page page)
+    {
+        var width = float.TryParse(Environment.GetEnvironmentVariable("MAIN_W"), out var w) ? w : 560f;
+        app.Main.IsOpen = true;
+        app.Main.Position = new Vector2(40, 40);
+        app.Main.Size = new Vector2(width, 660);
+        app.Main.SizeCondition = ImGuiCond.Always;
+        app.Main.ShowPage(page);
+    }
+
+    public static void Register(Dictionary<string, Action<App, string>> scenes)
+    {
+        foreach (var (name, page) in new[]
+                 {
+                     ("main-recognize", MainWindow.Page.Recognize), ("main-characters", MainWindow.Page.Characters),
+                     ("main-composition", MainWindow.Page.Composition), ("main-video", MainWindow.Page.Video),
+                     ("main-settings", MainWindow.Page.Settings),
+                 })
+            scenes[name] = (app, path) =>
+            {
+                Prepare(app, page);
+                // 多画 3 秒，等第一次连上后端，状态点不显示「后端离线」
+                for (var i = 0; i < 30; i++)
+                {
+                    Host.Current.Frame(() => Host.DrawWindow(app.Main));
+                    System.Threading.Thread.Sleep(100);
+                }
+                app.Shot(path, () => Host.DrawWindow(app.Main), [app.Main.WindowName], frames: 6);
+            };
+        scenes["main-popped"] = (app, path) =>
+        {
+            Prepare(app, MainWindow.Page.Characters);
+            app.Split.IsOpen = true;
+            app.Config.SplitDock = true;
+            void Draw()
+            {
+                Host.DrawWindow(app.Main);
+                Host.DrawWindow(app.Split);
+            }
+            app.Shot(path, Draw, [app.Main.WindowName, app.Split.WindowName], frames: 6);
+            app.Split.IsOpen = false;
+        };
+        scenes["main-status"] = (app, path) =>
+        {
+            Prepare(app, MainWindow.Page.Recognize);
+            void Draw() => Host.DrawWindow(app.Main);
+            var host = Host.Current;
+            for (var i = 0; i < 3; i++) host.Frame(Draw);
+            // 点导航底部的状态点：主窗口左下角附近
+            host.MousePos = app.Main.WindowPos + new Vector2(30, app.Main.WindowSize.Y - 24);
+            host.Frame(Draw);
+            host.MouseDown[0] = true;
+            host.Frame(Draw);
+            host.MouseDown[0] = false;
+            host.Frame(Draw);
+            host.MousePos = new Vector2(-1000, -1000);
+            app.Shot(path, Draw, [app.Main.WindowName, "##statusPop"], frames: 3);
+        };
+    }
+}

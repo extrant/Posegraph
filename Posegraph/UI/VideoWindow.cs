@@ -20,7 +20,7 @@ namespace Posegraph.UI;
 /// （文档\Posegraph\Clips）→ 播放器在游戏里逐帧套姿势、摆镜头（ClipPlayer：跟拍 / 走动两种镜头）。
 /// 第一版只认一个人、一个角色；视频里有切镜时只提示（截取一段连续镜头）。
 /// </summary>
-public sealed partial class VideoWindow : Window, IDisposable
+public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
 {
     private static readonly Vector4 Green = PosegraphTheme.Green;
     private static readonly Vector4 Yellow = PosegraphTheme.Yellow;
@@ -92,18 +92,23 @@ public sealed partial class VideoWindow : Window, IDisposable
 
     public override void PostDraw() => PosegraphTheme.Pop();
 
-    public override void Draw()
+    public override void Draw() => DrawBody();
+
+    /// <summary>窗口和主窗口「视频」页共用的内容。</summary>
+    public void DrawBody()
     {
         _dialog.Draw();
+        // 按步骤分三段：打开 → 识别 → 播放与修正（以前一长条没有分组）
+        Step(Loc.T("① 打开视频或片段"), first: true);
         DrawSource();
         if (_video is not null)
         {
-            ImGui.Separator();
+            Step(Loc.T("② 选范围和人，开始识别"));
             DrawPreview();
             DrawRange();
             DrawRecognize();
         }
-        ImGui.Separator();
+        Step(Loc.T("③ 播放与修正"));
         SyncActors();
         PollBrioEdits();
         DrawPlayer();
@@ -984,6 +989,14 @@ public sealed partial class VideoWindow : Window, IDisposable
     }
 
     private void SetStatus(string text, Vector4 color) => (_status, _statusColor) = (text, color);
+
+    /// <summary>步骤标题：留白 + 灰字 + 分隔线。</summary>
+    private static void Step(string title, bool first = false)
+    {
+        if (!first) ImGui.Spacing();
+        ImGui.TextDisabled(title);
+        ImGui.Separator();
+    }
 
     private static void Tip(string text)
     {

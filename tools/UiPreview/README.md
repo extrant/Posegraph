@@ -44,6 +44,13 @@ python annotate.py shots_zh ..\..\docs\tutorial\images\zh --lang zh
 `tut-image` 要在 `tut-3d`、`tut-tuning`、`tut-hints`、`tut-split` 之前（它们沿用同一个识别结果）。
 `tut-idle`（转换为 idle 窗口）离线没有游戏的 Havok：青色是后端真实算出的姿势，灰色「原版」是骨架绑定姿势放下手臂的示意站姿。
 
+主窗口的另外几页和灯光（不用标注，直接拷进 `docs/tutorial/images/<语言>`）：
+
+- `main-composition` → `tut-composition.png`，`main-status`（状态点弹出层，后端没连上的样子）→ `tut-status.png`；单独跑，和 `tut-*` 一起跑会碰到游戏镜头的空指针
+- `lighting`（`LIGHTING_H=680`）→ `tut-lighting.png`；`lighting-color` 的 `-rgb.png` → `tut-light-color.png`
+- `lighting`（`LIGHTING_H=680 LIGHTING_GOBO=pick`）截出下面的遮罩片窗口 → `tut-gobo.png`；`gobo-window`（`GOBO_H=520`）的 `-adjust.png`、`-layers.png` → `tut-gobo-adjust.png`、`tut-gobo-layers.png`。
+  遮罩片缩略图离线要 `GOBO_PNG_DIR`（游戏贴图转成的 PNG）和 `GOBO_CUSTOM_DIR`（自定义图片）
+
 `annotate.py` 按 `tutorial_annotations.json` 在截图上放编号标记或高亮框，说明文字按编号列在右侧。
 坐标是截图像素；英文文字更长、位置不同时用 `at_en` / `box_en`，编号挤在一起时用 `dir` 换个方向。
 

@@ -48,7 +48,7 @@ public sealed class DanceWindow : Window
     private bool _busy;
 
     public DanceWindow(DanceService dance, Func<BackendClient> client)
-        : base(Loc.T("导出舞蹈 mod") + "###PosegraphDance")
+        : base(Loc.T("Posegraph 导出舞蹈 mod") + "###PosegraphDance")
     {
         _dance = dance;
         _client = client;

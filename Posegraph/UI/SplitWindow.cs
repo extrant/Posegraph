@@ -19,7 +19,7 @@ namespace Posegraph.UI;
 /// - 合并：主窗口当前那张图里的多个人，每人选一个角色（MainWindow.Merge.cs）；人物框在主窗口图像页上改。
 /// 默认贴在主窗口右边。
 /// </summary>
-public sealed class SplitWindow : Window, IDisposable
+public sealed class SplitWindow : Window, IDisposable, IEmbeddable
 {
     private static readonly Vector4 Green = PosegraphTheme.Green;
     private static readonly Vector4 Yellow = PosegraphTheme.Yellow;
@@ -109,7 +109,10 @@ public sealed class SplitWindow : Window, IDisposable
     /// <summary>当前是不是合并模式（一张图多人）。</summary>
     public bool MergeMode => _config.SplitMerge;
 
-    public override void Draw()
+    public override void Draw() => DrawBody();
+
+    /// <summary>窗口和主窗口「角色」页共用的内容。</summary>
+    public void DrawBody()
     {
         RefreshKeys();
         DrawHeader();
@@ -135,8 +138,10 @@ public sealed class SplitWindow : Window, IDisposable
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("一张图里的多个人分给各个角色"));
         ImGui.SameLine();
         ImGuiComponents.HelpMarker(merge
-            ? Loc.T("图里有多个人时用：\n1. 「找人」框出图里的人（可以在主窗口图像页拖框调整）\n2. 勾选要识别的人，点「识别」\n3. 给每人选一个角色，点「全部应用」\n点「编辑」单独细调某个人")
+            ? Loc.T("图里有多个人时用：\n1. 点「涂人」给每个人涂上大致范围，或者点「自动初稿」\n2. 勾选要识别的人，点「识别」\n3. 给每人选一个角色，点「全部应用」\n点「编辑」单独细调某个人；涂过的范围会在识别页的图上画成框")
             : Loc.T("从图库把图拖到角色左边的格子里，每个角色一张图。\n「全部应用」用每张图保存的修正，点「编辑」单独细调；绑定只在这次 GPose 里有效"));
+        // 「贴在主窗口右边」只对弹出的窗口有意义（嵌在主窗口里时不显示）
+        if (!IsOpen) return;
         // 放得下就和模式切换同一行，否则另起一行（英文较长）
         var dockLabel = Loc.T("贴在主窗口右边");
         var dockWidth = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(dockLabel).X;
@@ -156,11 +161,11 @@ public sealed class SplitWindow : Window, IDisposable
         _pi.SavePluginConfig(_config);
     }
 
-    /// <summary>主窗口找到 2 个以上的人时：打开并切到合并页。</summary>
+    /// <summary>主窗口找到 2 个以上的人时：切到合并页（主窗口导航的「角色」上出现黄点；弹出着就提到前面）。</summary>
     public void ShowMerge()
     {
         if (!_config.SplitMerge) SetMode(true);
-        IsOpen = true;
+        if (IsOpen) BringToFront();
     }
 
     // ------------------------------------------------------------------ 合并模式

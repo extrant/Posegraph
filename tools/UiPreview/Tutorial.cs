@@ -10,7 +10,7 @@ namespace UiPreview;
 /// </summary>
 public static class Tutorial
 {
-    private static readonly Vector2 MainSize = new(460, 660);
+    private static readonly Vector2 MainSize = new(560, 660);
 
     private static void PrepareMain(App app, int tab)
     {
@@ -44,6 +44,12 @@ public static class Tutorial
             PrepareMain(app, 0);
             Demo.Open(app, Demo.Image("lean-wall"), () => DrawMain(app));
             app.SelectTab(0);
+            // 识别时模型占着显存：多画 6 秒，等显存读数（5 秒一次）刷新，导航底部的状态点回到「就绪」
+            for (var i = 0; i < 60; i++)
+            {
+                Host.Current.Frame(() => DrawMain(app));
+                Thread.Sleep(100);
+            }
             app.Shot(path, () => DrawMain(app), [app.Main.WindowName], frames: 6);
         };
         scenes["tut-3d"] = (app, path) =>
@@ -72,14 +78,10 @@ public static class Tutorial
         };
         scenes["tut-split"] = (app, path) =>
         {
+            // 0.9.0 起角色列表嵌在主窗口的「角色」页
             PrepareMain(app, 0);
-            app.Split.IsOpen = true;
-            app.Config.SplitDock = true;
-            void Draw()
-            {
-                DrawMain(app);
-                Host.DrawWindow(app.Split);
-            }
+            app.Main.ShowPage(Posegraph.UI.MainWindow.Page.Characters);
+            void Draw() => DrawMain(app);
             for (var i = 0; i < 3; i++) Host.Current.Frame(Draw);   // 进入 GPose 时绑定会清空，之后再绑
             Demo.Bind(app.Split, 201, Demo.Image("lean-wall"));
             Demo.Bind(app.Split, 202, Demo.Image("sit-wall"));
@@ -90,8 +92,8 @@ public static class Tutorial
                 Host.Current.Frame(Draw);
                 Thread.Sleep(100);   // 缩略图后台解码（同时最多两张）
             }
-            app.Shot(path, Draw, [app.Main.WindowName, app.Split.WindowName]);
-            app.Split.IsOpen = false;
+            app.Shot(path, Draw, [app.Main.WindowName]);
+            app.Main.ShowPage(Posegraph.UI.MainWindow.Page.Recognize);
         };
         scenes["tut-aux"] = (app, path) =>
         {

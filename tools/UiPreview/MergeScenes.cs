@@ -139,7 +139,7 @@ public static class MergeScenes
             typeof(Posegraph.UI.LightingWindow).GetField("_openSelected", flags)?.SetValue(app.LightingWindow, true);
             app.LightingWindow.IsOpen = true;
             app.LightingWindow.Position = new Vector2(40, 40);
-            app.LightingWindow.Size = new Vector2(float.Parse(Environment.GetEnvironmentVariable("LIGHTING_W") ?? "540"), 1000);
+            app.LightingWindow.Size = new Vector2(float.Parse(Environment.GetEnvironmentVariable("LIGHTING_W") ?? "540"), float.Parse(Environment.GetEnvironmentVariable("LIGHTING_H") ?? "1000"));
             app.LightingWindow.SizeCondition = ImGuiCond.Always;
             // LIGHTING_ALPHA：整个界面的透明度（游戏里窗口半透明时看小图有没有接缝）
             if (Environment.GetEnvironmentVariable("LIGHTING_ALPHA") is { Length: > 0 } alpha)
@@ -443,7 +443,7 @@ public static class MergeScenes
             window.IsOpen = true;
             window.AdjustPage = true;   // 直接看「调片子」页
             window.Position = new Vector2(40, 40);
-            window.Size = new Vector2(760, 900);
+            window.Size = new Vector2(760, float.Parse(Environment.GetEnvironmentVariable("GOBO_H") ?? "900"));   // GOBO_H：教程截图用矮一点
             window.SizeCondition = ImGuiCond.Always;
             var custom = app.Lighting.Custom!;
             var previewField = typeof(Posegraph.UI.GoboWindow).GetField("_previewImage", flags)!;
@@ -615,7 +615,7 @@ public static class MergeScenes
             window.IsOpen = true;
             window.AdjustPage = true;   // 直接看「调片子」页
             window.Position = new Vector2(40, 40);
-            window.Size = new Vector2(760, 900);
+            window.Size = new Vector2(760, float.Parse(Environment.GetEnvironmentVariable("GOBO_H") ?? "900"));   // GOBO_H：教程截图用矮一点
             window.SizeCondition = ImGuiCond.Always;
             void Draw() => Host.DrawWindow(window);
             var custom = app.Lighting.Custom!;

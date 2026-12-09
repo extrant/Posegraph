@@ -101,7 +101,7 @@ public sealed partial class MainWindow
     public bool PeopleChanged => _mergeSession && Paint is { } doc
                                  && (doc.Version != _recognizedVersion || People.Any(p => p.Checked && p.Human is null));
 
-    private bool MergeEditing => MergeListOpen?.Invoke() == true && _session is not null && _imagePath is not null;
+    private bool MergeEditing => MergeOpen && _session is not null && _imagePath is not null;
 
     private MergePerson? PersonOfHuman(int human) => People.FirstOrDefault(p => p.Human == human);
 
@@ -135,6 +135,7 @@ public sealed partial class MainWindow
     {
         SavePaint();
         var previous = _paint;
+        if (previous?.Sha1 != sha1) _mergeActive = false;   // 换图：合并状态跟着新图重新判断
         _paint = null;
         _recognizedVersion = -1;
         try
@@ -149,7 +150,11 @@ public sealed partial class MainWindow
                         ? previous.People
                         : Enumerable.Range(0, doc.Count).Select(_ => new MergePerson()).ToList();
                     _paint = new PaintState(path, sha1, doc, people);
-                    if (MergeListOpen?.Invoke() == true && doc.Count > 0) _paintActions.Enqueue(() => RecognizePeople(cacheOnly: true));
+                    if (_config.SplitMerge && doc.Count > 0)
+                    {
+                        _mergeActive = true;
+                        _paintActions.Enqueue(() => RecognizePeople(cacheOnly: true));
+                    }
                     return;
                 }
             }
@@ -157,7 +162,8 @@ public sealed partial class MainWindow
             var r = await _client.DetectAsync(await File.ReadAllBytesAsync(path), _config.MergeDetector);
             if (r.People.Length < 2 || path != _imagePath) return;
             ShowPeopleList?.Invoke();
-            SetStatus(Loc.F("图里好像有 {0} 个人：在角色列表的「合并」页涂人，或者「自动初稿」", r.People.Length), Green);
+            _mergeActive = true;
+            SetStatus(Loc.F("图里好像有 {0} 个人：到左边「角色」页（合并）涂人，或者「自动初稿」", r.People.Length), Green);
         }
         catch (Exception ex)
         {
