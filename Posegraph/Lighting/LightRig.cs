@@ -16,7 +16,7 @@ namespace Posegraph.Lighting;
 /// Length：灯管长度（米，按人族中原的身高，同 Distance 一起缩放）；Roll：灯绕自身光轴转多少度（灯管横竖、面光的方框转向）；
 /// Decay：衰减曲线（换曲线时按灯到人的距离补亮度，人身上的亮度不变，变的是远近的差别）；
 /// SkewX / SkewY：面光斜切（度，光束相对灯面斜着射出去：上下 / 左右）；SceneShadows：投影时场景也挡光；Specular：照出高光。
-/// GoboMotion：动态遮罩片（流动、摇曳、旋转、水波、播放动图；null 为不动），见 GoboAnimator。
+/// GoboMotion：动态遮罩片（只有播放自定义 GIF；null 为不动），见 GoboAnimator。
 /// </summary>
 public sealed record LightSpec(
     string Name, LightKind Kind, float Azimuth, float Elevation, float Distance, float Kelvin = 5500f, float Power = 1f,
@@ -163,6 +163,235 @@ public static class LightRigs
             new("烛光", LightKind.Point, 25, -15, 0.7f, 1900, 0.8f, Falloff: 2f, Effect: LightEffect.Flicker, EffectAmount: 0.3f),
             new("暖环境光", LightKind.Point, -70, 20, 3.0f, 2400, 0.15f),
         ]),
+
+        // —— 人像（经典布光，出处见「UI易用性与灯光预设方案」5.3）——
+        new("short", "短光", "主光打在离镜头远的那半边脸，靠近镜头的半边暗下去，脸显瘦、有立体感",
+        [
+            new("主光", LightKind.Spot, 40, 18, 1.8f, 5600, 1.0f, 55, 25, Shadows: true),
+            new("补光", LightKind.Point, -45, 0, 2.2f, 5600, 0.25f),
+        ]),
+        new("broad", "宽光", "主光打在靠近镜头的那半边脸，亮面大，脸显得饱满、温和",
+        [
+            new("主光", LightKind.Spot, -40, 18, 1.8f, 5600, 1.0f, 55, 25, Shadows: true),
+            new("补光", LightKind.Point, 45, 0, 2.2f, 5600, 0.25f),
+        ]),
+        new("clamshell", "蚌壳光", "正面高处一盏柔光，下巴下面一盏面光往上补，像贝壳上下合拢；皮肤干净、眼睛里两点反光（美妆、头像）",
+        [
+            new("主光", LightKind.Spot, 0, 45, 1.2f, 5600, 1.0f, 60, 30, Shadows: true),
+            new("下补光", LightKind.Flat, 0, -35, 0.8f, 5600, 0.35f, 60, 30),
+        ]),
+        new("threepoint", "三点光", "最标准的三盏灯：主光、对侧补光（一半亮）、背后的轮廓光（一半亮）",
+        [
+            new("主光", LightKind.Spot, -26, 45, 1.8f, 5600, 1.0f, 50, 15, Shadows: true),
+            new("补光", LightKind.Point, 45, 45, 2.2f, 5600, 0.5f),
+            new("轮廓光", LightKind.Spot, 125, 45, 1.8f, 6000, 0.5f, 35, 10),
+        ]),
+        new("studio", "影棚均匀", "六块面光从四面和头顶包住，几乎没有阴影，衣服的颜色、细节看得最清楚（展示服装、幻化）",
+        [
+            new("正面", LightKind.Flat, -2, 20, 2.5f, 6000, 0.2f, 80, 40),
+            new("左前", LightKind.Flat, -63, 31, 2.5f, 6000, 0.22f, 80, 40),
+            new("左后", LightKind.Flat, -117, 39, 2.5f, 6000, 0.22f, 80, 40),
+            new("右侧", LightKind.Flat, 97, 30, 2.5f, 6000, 0.08f, 80, 40),
+            new("背后", LightKind.Flat, 166, 32, 2.5f, 6000, 0.09f, 80, 40),
+            new("顶光", LightKind.Flat, 0, 85, 2.5f, 6000, 0.45f, 80, 40),
+        ]),
+        new("softfront", "柔和正面", "一盏很软的主光从斜上方照，再加一层均匀的环境光；简单、讨喜",
+        [
+            new("主光", LightKind.Spot, -27, 42, 1.8f, 5600, 1.0f, 60, 60, Shadows: true),
+            new("环境光", LightKind.Point, 0, 0, 3.0f, 6000, 0.33f, Specular: false),
+        ]),
+        new("dualrim", "双侧轮廓", "两根竖灯管在身后两侧勾出亮边，正面只留一点光，人从背景里跳出来",
+        [
+            new("左轮廓灯管", LightKind.Line, 135, 25, 1.5f, 6000, 1.2f, Length: 1.4f, Roll: 90f),
+            new("右轮廓灯管", LightKind.Line, -135, 25, 1.5f, 6000, 1.2f, Length: 1.4f, Roll: 90f),
+            new("正面弱光", LightKind.Point, 0, 10, 2.5f, 5600, 0.2f),
+        ]),
+        new("idphoto", "证件照", "左右两块面光平平地照、几乎没有阴影，背后再照亮背景；干净的头像",
+        [
+            new("左面光", LightKind.Flat, -35, 20, 1.8f, 5600, 0.7f, 70, 30),
+            new("右面光", LightKind.Flat, 35, 20, 1.8f, 5600, 0.7f, 70, 30),
+            new("背景光", LightKind.Point, 180, 10, 2.5f, 6000, 0.4f, Decay: LightDecay.Linear),
+        ]),
+
+        // —— 电影感 ——
+        new("noir", "黑色电影", "一盏硬光透过百叶窗打在脸上，一条条影子，几乎不补光；侦探片的味道",
+        [
+            new("主光", LightKind.Spot, 60, 35, 2.5f, 3200, 1.2f, 45, 0, Shadows: true, Gobo: Gobo("竖条百叶")),
+            new("补光", LightKind.Point, -45, 0, 2.5f, 4000, 0.12f),
+        ]),
+        new("tealorange", "青橙", "暖橙色主光、身后另一侧一盏青色光，电影海报最常见的冷暖对比",
+        [
+            new("暖主光", LightKind.Spot, 45, 20, 1.8f, 3000, 1.0f, 50, 20, Shadows: true),
+            new("青色侧逆光", LightKind.Spot, -120, 20, 1.8f, Power: 0.5f, SpotAngle: 40, Softness: 15, Rgb: [0.24f, 0.67f, 0.75f]),
+        ]),
+        new("horror", "恐怖底光", "一盏偏绿的光从下巴底下往上照，没有补光；鬼故事、手电筒照脸",
+        [
+            new("底光", LightKind.Point, 0, -50, 0.8f, Power: 0.8f, Rgb: [0.75f, 1f, 0.7f]),
+        ]),
+        new("bluehour", "蓝调时刻", "日落后的天空：头顶一大片很软的蓝光，背后残留一点暖色的余晖",
+        [
+            new("天光", LightKind.Flat, 0, 45, 2.5f, 12000, 0.5f, 80, 40),
+            new("余晖", LightKind.Spot, 180, 0, 2.0f, 2500, 0.3f, 40, 15),
+        ]),
+        new("overcast", "阴天", "头顶一大片均匀的白光，阴影很淡，安静、平和",
+        [
+            new("天光", LightKind.Flat, 0, 65, 2.5f, 6500, 1.0f, 80, 40),
+            new("补光", LightKind.Flat, 0, 0, 2.5f, 6500, 0.6f, 80, 40),
+        ]),
+        new("screen", "屏幕光", "脸前面一块冷白的屏幕光，轻轻闪动，旁边一盏暖色台灯；深夜对着电脑、看电视",
+        [
+            new("屏幕", LightKind.Flat, 0, 0, 0.5f, 8000, 0.7f, 60, 20, Effect: LightEffect.Flicker, EffectAmount: 0.15f),
+            new("台灯", LightKind.Point, -90, 10, 1.2f, 2700, 0.3f),
+        ]),
+        new("concert", "演唱会", "一盏正面的硬追光，身后两盏洋红和蓝色的灯从高处打下来",
+        [
+            new("面光", LightKind.Spot, 35, 40, 3.0f, 3200, 1.0f, 25, 5, Shadows: true),
+            new("洋红逆光", LightKind.Spot, 150, 55, 1.5f, Power: 1.0f, SpotAngle: 20, Softness: 5, Rgb: [1f, 0.15f, 0.75f]),
+            new("蓝色逆光", LightKind.Spot, -150, 55, 1.5f, Power: 1.0f, SpotAngle: 20, Softness: 5, Rgb: [0.2f, 0.35f, 1f]),
+        ]),
+        new("mccandless", "冷暖双前光", "舞台上的经典打法：左右前方各一盏，一暖一冷，脸上两种颜色自然过渡",
+        [
+            new("暖光", LightKind.Spot, 45, 45, 2.2f, 3000, 0.8f, 45, 15, Shadows: true),
+            new("冷光", LightKind.Spot, -45, 45, 2.2f, 7000, 0.8f, 45, 15),
+        ]),
+        new("fireice", "冰与火", "一边橙红的火光、一边冰蓝的光，半边脸一种颜色",
+        [
+            new("火光", LightKind.Spot, 90, 5, 1.6f, Power: 1.0f, SpotAngle: 40, Softness: 8, Shadows: true, Rgb: [1f, 0.45f, 0.1f]),
+            new("冰光", LightKind.Spot, -90, 5, 1.6f, Power: 1.0f, SpotAngle: 40, Softness: 8, Rgb: [0.35f, 0.7f, 1f]),
+        ]),
+        new("spotlight", "舞台追光", "只有一束窄窄的硬光从高处罩住人，其他全黑",
+        [
+            new("追光", LightKind.Spot, 0, 50, 3.0f, 5600, 1.1f, 15, 2, Shadows: true),
+        ]),
+
+        // —— 情景 ——
+        new("sunsetblinds", "夕阳百叶", "很低的橙色夕阳穿过百叶窗，一条条光影，亮度随云层缓缓起伏；另一侧一点天空的冷光",
+        [
+            new("夕阳", LightKind.Spot, 70, 5, 3.0f, 2200, 1.3f, 50, 5, Shadows: true, Gobo: Gobo("竖条百叶"),
+                GoboFx: new GoboFx(BlockOutside: true), Effect: LightEffect.Pulse, EffectSpeed: 0.15f, EffectAmount: 0.2f),
+            new("天光", LightKind.Point, -60, 30, 2.5f, 9000, 0.15f),
+        ]),
+        new("campfire", "冒险者篝火", "下方一堆跳动的篝火照亮脸，背后一点冷冷的月光",
+        [
+            new("篝火", LightKind.Point, 40, -25, 1.0f, 1800, 1.0f, Effect: LightEffect.Flicker, EffectAmount: 0.4f, Decay: LightDecay.Cubic),
+            new("月光", LightKind.Spot, 160, 35, 2.0f, 9500, 0.2f, 40, 15),
+        ]),
+        new("aether", "以太之光", "脚下水晶、魔法阵发出青色的光，一明一暗；头顶洒下云雾一样的青色光斑，身后一道紫色轮廓",
+        [
+            new("以太底光", LightKind.Point, 0, -45, 0.6f, Power: 0.9f, Rgb: [0.35f, 0.86f, 1f], Effect: LightEffect.Pulse, EffectSpeed: 0.6f, EffectAmount: 0.4f),
+            new("光点", LightKind.Spot, 0, 70, 2.5f, Power: 0.4f, SpotAngle: 60, Softness: 20, Rgb: [0.35f, 0.86f, 1f], Gobo: Gobo("云影"),
+                GoboFx: new GoboFx(Position: 0.51f, Size: 1.49f, Tile: true, BlockOutside: true)),
+            new("紫色轮廓", LightKind.Spot, -150, 30, 1.8f, Power: 0.4f, SpotAngle: 35, Softness: 10, Rgb: [0.6f, 0.3f, 1f]),
+        ]),
+        new("tavern", "酒馆暖光", "身边一盏暖黄的油灯只照亮近处，远处一扇冷色的窗",
+        [
+            new("油灯", LightKind.Point, 60, 10, 0.8f, 2700, 1.0f, Decay: LightDecay.Cubic),
+            new("窗光", LightKind.Flat, -120, 20, 2.5f, 6500, 0.3f, 60, 25),
+        ]),
+        new("rainneon", "雨夜霓虹街", "两侧洋红和青色的霓虹灯管（青色那根接触不良、时不时闪一下），头顶一层带水纹的冷光，像湿漉漉的街面反光",
+        [
+            new("洋红灯管", LightKind.Line, 75, 0, 0.9f, Power: 0.7f, Rgb: [1f, 0.15f, 0.75f], Length: 1.4f, Roll: 90f),
+            new("青色灯管", LightKind.Line, -75, 0, 0.9f, Power: 0.7f, Rgb: [0.1f, 0.85f, 1f], Length: 1.4f, Roll: 90f,
+                Effect: LightEffect.Flicker, EffectSpeed: 0.6f, EffectAmount: 0.35f),
+            new("水光", LightKind.Spot, 0, 70, 2.5f, Power: 0.3f, SpotAngle: 70, Softness: 20, Rgb: [0.5f, 0.75f, 1f], Gobo: Gobo("水波焦散"),
+                GoboFx: new GoboFx(Size: 0.8f, Tile: true)),
+        ]),
+        new("snow", "雪原反光", "冷白的阳光，加上雪地从下面反上来的光，下巴、眼窝都很亮",
+        [
+            new("阳光", LightKind.Flat, 30, 35, 2.0f, 7000, 1.0f, 60, 15, Shadows: true),
+            new("雪地反光", LightKind.Flat, 0, -40, 1.5f, 8000, 0.5f, 80, 40),
+        ]),
+        new("aurora", "极光夜", "身后高处一片绿紫之间慢慢变色的极光，正面一点冷冷的月光",
+        [
+            new("极光", LightKind.Flat, 180, 60, 2.0f, Power: 0.6f, SpotAngle: 80, Softness: 40, Rgb: [0.3f, 1f, 0.6f],
+                Effect: LightEffect.Hue, EffectSpeed: 0.3f, EffectAmount: 0.6f),
+            new("月光", LightKind.Point, 0, 10, 2.5f, 8000, 0.2f),
+        ]),
+        new("starry", "星空投影", "头顶投下一片星光，微微明灭；一点冷色补光",
+        [
+            new("星光", LightKind.Spot, 0, 75, 3.0f, 9000, 0.7f, 80, 15, Gobo: Gobo("星光"),
+                GoboFx: new GoboFx(BlockOutside: true), Effect: LightEffect.Pulse, EffectSpeed: 0.4f, EffectAmount: 0.3f),
+            new("补光", LightKind.Point, 0, 0, 2.5f, 9500, 0.15f),
+        ]),
+        new("forest", "林荫小道", "阳光穿过树叶落下一块块光斑，风吹过时明暗轻轻跳动；周围一点绿色的环境光",
+        [
+            new("树影阳光", LightKind.Spot, 50, 55, 2.5f, 5600, 1.0f, 60, 15, Shadows: true, Gobo: Gobo("林间光斑"),
+                GoboFx: new GoboFx(BlockOutside: true), Effect: LightEffect.Flicker, EffectSpeed: 0.3f, EffectAmount: 0.15f),
+            new("绿色环境光", LightKind.Point, -60, 0, 2.5f, Power: 0.2f, Rgb: [0.6f, 1f, 0.6f]),
+        ]),
+        new("pool", "泳池边", "头顶水面的波光映在身上，一明一暗地荡漾，侧面一盏暖色的阳光",
+        [
+            new("水面波光", LightKind.Spot, 0, 70, 2.5f, Power: 0.7f, SpotAngle: 70, Softness: 15, Rgb: [0.7f, 0.95f, 1f], Gobo: Gobo("水波焦散"),
+                GoboFx: new GoboFx(Size: 1.0f, Tile: true), Effect: LightEffect.Pulse, EffectSpeed: 0.8f, EffectAmount: 0.25f),
+            new("阳光", LightKind.Spot, 45, 25, 1.8f, 3800, 0.8f, 50, 15, Shadows: true),
+        ]),
+        new("train", "行驶的车窗", "暖色的光透过一排小窗从侧面照进来，窗外的灯一盏盏掠过、光一阵阵明暗（列车、飞空艇）；窗外一点冷光",
+        [
+            new("车窗光", LightKind.Flat, 80, 10, 2.0f, 3200, 1.0f, 60, 10, Shadows: true, Gobo: Gobo("一排小窗"),
+                GoboFx: new GoboFx(BlockOutside: true), Effect: LightEffect.Pulse, EffectSpeed: 1.6f, EffectAmount: 0.5f),
+            new("窗外冷光", LightKind.Point, -60, 10, 2.5f, 9000, 0.2f),
+        ]),
+        new("cathedral", "教堂彩窗", "高处的彩绘玻璃长窗把彩色的光斜斜地投在身上",
+        [
+            new("彩窗光", LightKind.Spot, 60, 55, 3.0f, 5600, 1.0f, 45, 10, Shadows: true,
+                Gobo: "bgcommon/hou/indoor/general/0591/texture/fun_b0_m0591_0a_i.tex",   // 家具：仿制彩绘玻璃窗
+                GoboFx: new GoboFx(Position: 0.5f, Size: 1.92f, BlockOutside: true)),
+            new("补光", LightKind.Point, -45, 5, 2.5f, 9000, 0.15f),
+        ]),
+        new("dream", "梦境粉彩", "粉、薄荷绿、淡紫三块柔光从三个方向包住，明亮、低反差，颜色轻轻变化",
+        [
+            new("粉色", LightKind.Flat, 0, 10, 2.2f, Power: 0.5f, SpotAngle: 80, Softness: 40, Rgb: [1f, 0.75f, 0.85f],
+                Effect: LightEffect.Hue, EffectSpeed: 0.2f, EffectAmount: 0.3f),
+            new("薄荷绿", LightKind.Flat, 120, 20, 2.2f, Power: 0.4f, SpotAngle: 80, Softness: 40, Rgb: [0.7f, 1f, 0.85f]),
+            new("淡紫", LightKind.Flat, -120, 20, 2.2f, Power: 0.4f, SpotAngle: 80, Softness: 40, Rgb: [0.8f, 0.7f, 1f]),
+        ]),
+
+        // —— 实验：演示「添加灯 → 灯具」里新灯具的用法。灯名就是灯具名，说明里写「试试」改哪个参数，给用户当起点 ——
+        new("x_tube", "灯管眼神光", "主光换成一根横着的灯管：脸上一道长条高光，眼睛里一道横线反光。"
+                                    + "试试：选中「灯管」，在「光的形状」里把旋转改成 90°（竖起来）、把长度拉长，看反光怎么变",
+        [
+            new("灯管", LightKind.Line, 30, 20, 1.2f, 5600, 0.6f, Length: 1.2f),
+            new("补光", LightKind.Point, -45, 0, 2.2f, 5600, 0.2f),
+        ]),
+        new("x_softbox", "柔光箱对比硬光", "柔光箱当主光（阴影边缘很软），背后一盏硬光聚光灯勾出锐利的亮边，一软一硬放在一起对比。"
+                                          + "试试：把柔光箱的「边缘柔和」拉到 0，看脸上的阴影怎么变硬",
+        [
+            new("柔光箱", LightKind.Flat, 35, 25, 1.6f, 5600, 1.0f, 75, 35, Shadows: true),
+            new("聚光灯", LightKind.Spot, 150, 35, 2.5f, 6000, 0.6f, 25, 2),
+        ]),
+        new("x_beautydish", "雷达罩与灯管", "正前上方的雷达罩打出干净又立体的脸，身后两根竖灯管勾边，时尚大片常见。"
+                                          + "试试：给两根灯管换上「自选颜色」，或把雷达罩往一侧挪（拖方向球）",
+        [
+            new("雷达罩", LightKind.Spot, 0, 35, 1.3f, 5600, 1.0f, 50, 18, Shadows: true),
+            new("灯管", LightKind.Line, 140, 15, 1.4f, 6000, 0.35f, Length: 1.4f, Roll: 90f),
+            new("灯管 2", LightKind.Line, -140, 15, 1.4f, 6000, 0.35f, Length: 1.4f, Roll: 90f),
+        ]),
+        new("x_projector", "聚光灯投图案", "硬光聚光灯的边缘最清楚，挂上遮罩片投出的图案也最锐利。"
+                                          + "试试：在「图案」里换一张遮罩片，或调「虚化」让图案变柔",
+        [
+            new("聚光灯", LightKind.Spot, 30, 40, 2.5f, 5200, 1.1f, 35, 2, Shadows: true, Gobo: Gobo("十字窗")),
+            new("补光", LightKind.Point, -45, 0, 2.5f, 6500, 0.15f),
+        ]),
+        new("x_window", "窗光进屋", "窗光是一大片斜着射进来的面光，线性衰减让身后的墙也被照亮；挂上窗框遮罩片、开着「场景也挡光」，墙和家具会挡出影子。"
+                                      + "试试：在「光的形状」里调「光斑倾斜」把窗格拉长",
+        [
+            new("窗光", LightKind.Flat, 60, 35, 2.5f, 6000, 0.9f, 70, 15, Shadows: true, Gobo: Gobo("十字窗"),
+                Decay: LightDecay.Linear, SkewX: 20f, SceneShadows: true),
+            new("天光", LightKind.Point, -50, 20, 2.5f, 8000, 0.15f, Specular: false),
+        ]),
+        new("x_practical", "实用灯夜读", "实用灯（台灯、灯笼）用立方衰减，只照亮身边、远处很快暗下去；窗外一点冷光。"
+                                        + "试试：把实用灯的「距离」调近 / 调远看亮的范围，或把「照多远」换成平方对比",
+        [
+            new("实用灯", LightKind.Point, 60, 0, 0.8f, 2700, 0.7f, Decay: LightDecay.Cubic),
+            new("窗光", LightKind.Flat, -120, 30, 2.5f, 9500, 0.25f, 70, 30, Decay: LightDecay.Linear, Specular: false),
+        ]),
+        new("x_kit", "灯具全家福", "几种灯具放在一起：柔光箱当主光、竖灯管当轮廓、实用灯加一点暖色点缀。"
+                                  + "试试：逐盏点眼睛图标关掉，看每盏灯起什么作用，再换成你喜欢的灯具",
+        [
+            new("柔光箱", LightKind.Flat, 35, 25, 1.6f, 5600, 0.9f, 75, 35, Shadows: true),
+            new("灯管", LightKind.Line, -140, 15, 1.4f, 6000, 0.4f, Length: 1.4f, Roll: 90f),
+            new("实用灯", LightKind.Point, 70, -10, 0.8f, 2700, 0.35f, Decay: LightDecay.Cubic),
+        ]),
     ];
 
     /// <summary>
@@ -214,6 +443,23 @@ public static class LightRigs
     public const string FirstFixture = "灯管";
 
     public const string PhotoRigId = "photo";
+
+    /// <summary>灯光窗口方案页签的顺序（自己存的方案都在「我的」）。</summary>
+    public static readonly string[] Categories = ["人像", "电影感", "情景", "实验", "我的"];
+
+    /// <summary>方案属于哪个页签。</summary>
+    public static string CategoryOf(LightRig rig) => rig.Custom ? "我的" : rig.Id switch
+    {
+        "lowkey" or "backlight" or "neon" or "tubes" or "noir" or "tealorange" or "horror" or "bluehour" or "overcast"
+            or "screen" or "concert" or "mccandless" or "fireice" or "spotlight" => "电影感",
+        "golden" or "moon" or "candle" or "sunsetblinds" or "campfire" or "aether" or "tavern" or "rainneon" or "snow"
+            or "aurora" or "starry" or "forest" or "pool" or "train" or "cathedral" or "dream" => "情景",
+        _ when rig.Id.StartsWith("x_", StringComparison.Ordinal) => "实验",
+        _ => "人像",
+    };
+
+    /// <summary>按名字取内置遮罩片的贴图路径（方案里用）。</summary>
+    private static string Gobo(string name) => Gobos.All.First(g => g.Name == name).Path;
 
     public const string ManualRigId = "manual";
 
@@ -427,6 +673,14 @@ public static class LightRigs
             // 光斑至少罩住要照的范围（照脸时几乎不影响，照全身时窄光会被放宽）。遮罩片是光路里按米摆的片子，光斑放宽不改图案在人身上的大小
             var angle = l.Kind == LightKind.Point ? l.SpotAngle
                 : MathF.Max(l.SpotAngle, 2 * MathF.Atan(subject.Reach * 1.1f / distance) * 180f / MathF.PI);
+            // 面光斜切：光束斜着射出去，到人那里整块偏开 distance×tan(斜切角)。斜切的方向游戏里还没实测，
+            // 不按方向挪灯，而是把光斑放宽到往哪边偏都还罩得住人（斜切 0 时不变）
+            if (l.Kind == LightKind.Flat && (l.SkewX != 0 || l.SkewY != 0))
+            {
+                var skew = MathF.Min(MathF.Max(MathF.Abs(l.SkewX), MathF.Abs(l.SkewY)), 75f) * MathF.PI / 180f;
+                var shift = distance * MathF.Tan(skew);
+                angle = MathF.Max(angle, MathF.Min(2 * MathF.Atan((shift + subject.Reach * 1.1f) / distance) * 180f / MathF.PI, 170f));
+            }
             var range = tight ? MathF.Max(distance + subject.Reach * 2f + 0.5f, 2.5f) : MathF.Max(distance * 2.5f + 2f, 5f);
             if (l.Decay == LightDecay.Linear) range *= 2f;   // 线性衰减远处还亮：范围放大，免得在范围边上一刀切
             var rotation = LookRotation(Aim(subject.Center - position, l.AimYaw, l.AimPitch));

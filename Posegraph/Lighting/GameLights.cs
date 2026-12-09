@@ -97,7 +97,7 @@ public sealed unsafe class GameLights : IDisposable
     public GameLights(ISigScanner? sigs = null, CustomGobos? custom = null)
     {
         _custom = custom;
-        if (custom is not null) _animator = new GoboAnimator(custom, custom.ReadCaustics);
+        if (custom is not null) _animator = new GoboAnimator(custom);
         if (sigs is null || !sigs.TryScanText(SetTextureSig, out var set) || !sigs.TryScanText(ClassifyPathSig, out var classify)) return;
         _setTexture = (delegate* unmanaged<SceneLight*, uint*, byte*, byte>)set;
         _classifyPath = (delegate* unmanaged<uint*, byte*, uint*>)classify;

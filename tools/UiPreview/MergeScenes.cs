@@ -112,10 +112,10 @@ public static class MergeScenes
             var lights = rig.Lights.ToList();
             if (Environment.GetEnvironmentVariable("LIGHTING_EXTRA") == "1")
             {
-                // 新灯具：窗光（面光、斜切、线性衰减、流动的窗框遮罩片）
+                // 新灯具：窗光（面光、斜切、线性衰减、窗框遮罩片）
                 var window = Posegraph.Lighting.LightRigs.Presets.First(p => p.Name == "窗光").Spec;
                 lights.Insert(0, window with { Gobo = "bgcommon/hou/indoor/general/1152/texture/fun_b0_m1152_0b_i.tex",
-                                               GoboMotion = new Posegraph.Lighting.GoboMotion(Posegraph.Lighting.GoboMotionKind.Drift, 0.6f) });
+                                               GoboMotion = new Posegraph.Lighting.GoboMotion(Posegraph.Lighting.GoboMotionKind.Play, 0.6f) });
             }
             typeof(Posegraph.Lighting.LightingService).GetProperty("Active")!.SetValue(app.Lighting, rig);
             typeof(Posegraph.Lighting.LightingService).GetProperty("Lights")!.SetValue(app.Lighting, lights);
@@ -141,8 +141,45 @@ public static class MergeScenes
             app.LightingWindow.Position = new Vector2(40, 40);
             app.LightingWindow.Size = new Vector2(float.Parse(Environment.GetEnvironmentVariable("LIGHTING_W") ?? "540"), 1000);
             app.LightingWindow.SizeCondition = ImGuiCond.Always;
+            // LIGHTING_ALPHA：整个界面的透明度（游戏里窗口半透明时看小图有没有接缝）
+            if (Environment.GetEnvironmentVariable("LIGHTING_ALPHA") is { Length: > 0 } alpha)
+                ImGui.GetStyle().Alpha = float.Parse(alpha, System.Globalization.CultureInfo.InvariantCulture);
             void Draw() => Host.DrawWindow(app.LightingWindow);
-            app.Shot(path, Draw, [app.LightingWindow.WindowName], frames: 4);
+            // LIGHTING_SCAN=1：窗口高度从 250 扫到 1000，每个高度连画几帧，顶点数前后不一样就是界面在来回跳（抽搐）
+            if (Environment.GetEnvironmentVariable("LIGHTING_SCAN") == "1")
+            {
+                var jitter = 0;
+                for (var h = 250; h <= 1000; h += 5)
+                {
+                    app.LightingWindow.Size = new Vector2(app.LightingWindow.Size!.Value.X, h);
+                    var counts = new List<int>();
+                    for (var k = 0; k < 8; k++) counts.Add(Host.Current.Frame(Draw).TotalVtxCount);
+                    if (counts.Skip(4).Distinct().Count() > 1)
+                    {
+                        jitter++;
+                        Console.WriteLine($"[scan] 高 {h}：{string.Join(",", counts)}");
+                    }
+                }
+                Console.WriteLine($"[scan] 来回跳的高度：{jitter} 个");
+            }
+            // LIGHTING_CLICKS="x,y;x,y"：截图前依次左键点这些位置（屏幕坐标），用来展开折叠区、打开弹出框
+            if (Environment.GetEnvironmentVariable("LIGHTING_CLICKS") is { Length: > 0 } clicks)
+            {
+                for (var k = 0; k < 3; k++) Host.Current.Frame(Draw);
+                foreach (var click in clicks.Split(';'))
+                {
+                    var xy = click.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    Host.Current.MousePos = new Vector2(xy[0], xy[1]);
+                    Host.Current.Frame(Draw);
+                    Host.Current.MouseDown[0] = true;
+                    Host.Current.Frame(Draw);
+                    Host.Current.MouseDown[0] = false;
+                    Host.Current.Frame(Draw);
+                }
+                Host.Current.MousePos = new Vector2(-1000, -1000);
+            }
+            // 点开了弹出框时不按窗口裁（弹出框会伸到窗口外面）
+            app.Shot(path, Draw, Environment.GetEnvironmentVariable("LIGHTING_CLICKS") is { Length: > 0 } ? [] : [app.LightingWindow.WindowName], frames: 4);
             // LIGHTING_CTRLCLICK=1：沿一列逐行 Ctrl+左键，看滑杆能不能进入输入框、松手后还在不在
             if (Environment.GetEnvironmentVariable("LIGHTING_CTRLCLICK") == "1")
             {

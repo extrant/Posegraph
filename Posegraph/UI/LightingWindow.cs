@@ -66,6 +66,9 @@ public sealed class LightingWindow : Window
         Size = new Vector2(540, 760);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(380, 360), MaximumSize = new Vector2(4000, 4000) };
+        // 竖滚动条一直留着：窗口里好几处按宽度决定换不换行（按钮挤到下一行、卡片条、文字），
+        // 滚动条一会儿有一会儿没有时宽度跟着变、内容高度又跟着变，正好卡在临界高度时界面每帧来回跳
+        Flags |= ImGuiWindowFlags.AlwaysVerticalScrollbar;
     }
 
     public override void PreDraw()
@@ -108,9 +111,11 @@ public sealed class LightingWindow : Window
             return;
         }
         HandleShortcuts();
+        DrawToolbar();
+        DrawPhotoSwatches();
         DrawRigs();
-        ImGui.Separator();
         DrawTweaks();
+        ImGui.Separator();
         DrawLights();
     }
 
@@ -153,72 +158,259 @@ public sealed class LightingWindow : Window
         SetStatus(Loc.T("已重做"), Grey);
     }
 
-    private void DrawRigs()
+    /// <summary>
+    /// 最上面一行：撤销 / 重做、照片同款 / 照片配色；右边是重新摆、3D 布光、存进图库、选项（⚙）。
+    /// 设一次就不动的开关（跟随镜头、跟随角色、打光范围、照谁）都收在 ⚙ 里，不占主界面。
+    /// </summary>
+    private void DrawToolbar()
     {
-        ImGui.TextDisabled(Loc.T("点一个方案，给主窗口当前的角色打光（灯跟着人和镜头摆）"));
-        var width = ImGui.GetContentRegionAvail().X;
-        var columns = Math.Max(2, (int)(width / (130 * ImGuiHelpers.GlobalScale)));
-        var buttonW = (width - ImGui.GetStyle().ItemSpacing.X * (columns - 1)) / columns;
-        DrawPhotoRig(width);
-        var i = 0;
-        foreach (var rig in _service.Rigs)
-        {
-            if (i++ % columns != 0) ImGui.SameLine();
-            var active = _service.Active?.Id == rig.Id;
-            using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.55f }, active))
-            using (ImRaii.Disabled(_busy))
-                if (ImGui.Button(Loc.T(rig.Name) + "##rig" + rig.Id, new Vector2(buttonW, 0)))
-                    Apply(rig);
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(rig.Custom ? Loc.T("自己存的方案；右键删除") : Loc.T(rig.Description));
-            if (rig.Custom && ImGui.IsItemClicked(ImGuiMouseButton.Right))
-            {
-                _service.DeleteCustom(rig);
-                _pi.SavePluginConfig(_config);
-            }
-        }
         DrawUndoRedo();
         ImGui.SameLine();
+        DrawPhotoButtons();
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var button = ImGui.GetFrameHeight() + 8 * ImGuiHelpers.GlobalScale;   // 图标按钮比行高略宽
+        var count = SceneWindow is null ? 3 : 4;
+        var x = ImGui.GetWindowContentRegionMax().X - button * count - spacing * (count - 1);
+        if (ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + spacing <= x) ImGui.SameLine(x);
         using (ImRaii.Disabled(_busy || _service.Active is null))
-        {
-            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.SyncAlt, Loc.T("重新摆")))
+            if (ImGuiComponents.IconButton("##lightReplace", FontAwesomeIcon.SyncAlt))
                 Run(() => _service.ReplaceAsync(_actor()), Loc.T("已按角色现在的位置重新摆"));
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(Loc.T("角色挪动、换了姿势后点这里：重新读脸的位置和朝向"));
-            UiText.SameLineIfFits(UiText.IconButtonWidth(Loc.T("关掉所有灯")));
+        Tip(Loc.T("重新摆：角色挪动、换了姿势后点这里，重新读脸的位置和朝向"));
+        if (SceneWindow is { } scene)
+        {
+            ImGui.SameLine();
+            using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.55f }, scene.IsOpen))
+                if (ImGuiComponents.IconButton("##lightScene", FontAwesomeIcon.Cube))
+                    scene.IsOpen = !scene.IsOpen;
+            Tip(Loc.T("展开 / 收起 3D 布光窗口：贴在这个窗口右边，拖灯、拖对准点"));
+        }
+        ImGui.SameLine();
+        DrawLibraryButton();
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton("##lightOptions", FontAwesomeIcon.Cog)) ImGui.OpenPopup("##lightOptionsPopup");
+        Tip(Loc.T("选项：跟随镜头、跟随角色、打光范围、照谁（多人）、关掉所有灯"));
+        DrawOptionsPopup();
+    }
+
+    /// <summary>⚙ 弹出的选项：跟随镜头 / 角色、打光范围、照谁、关掉所有灯。</summary>
+    private void DrawOptionsPopup()
+    {
+        ImGui.SetNextWindowSizeConstraints(new Vector2(340 * ImGuiHelpers.GlobalScale, 0), new Vector2(640 * ImGuiHelpers.GlobalScale, 4000));
+        if (!ImGui.BeginPopup("##lightOptionsPopup")) return;
+        if (Check(Loc.T("跟随镜头"), _config.LightFollowCamera, v => _config.LightFollowCamera = v,
+                  Loc.T("转镜头时灯跟着转，始终从镜头这一侧照亮脸")))
+            _pi.SavePluginConfig(_config);
+        ImGui.SameLine();
+        if (Check(Loc.T("跟随角色"), _config.LightFollowSubject, v => _config.LightFollowSubject = v,
+                  Loc.T("角色换了姿势、被挪动或转身后自动重新摆灯（在 Brio 里手动改骨骼后点「重新摆」）")))
+            _pi.SavePluginConfig(_config);
+        DrawFraming();
+        DrawPeople();
+        ImGui.Separator();
+        using (ImRaii.Disabled(_busy || _service.Active is null))
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Trash, Loc.T("关掉所有灯")))
             {
                 _service.Checkpoint();
                 _service.Clear();
                 SetStatus(Loc.T("已关掉 Posegraph 打的灯"), Grey);
+                ImGui.CloseCurrentPopup();
+            }
+        Tip(Loc.T("去掉 Posegraph 打的所有灯（可以撤销）"));
+        ImGui.EndPopup();
+    }
+
+    /// <summary>存进图库的按钮：这张图存过灯光时图标是绿的；点开是存 / 更新、删除、套姿势时恢复。</summary>
+    private void DrawLibraryButton()
+    {
+        var sha1 = _imageSha1();
+        var saved = sha1 is not null && _library.HasLighting(sha1);
+        using (ImRaii.PushColor(ImGuiCol.Text, Green, saved))
+            if (ImGuiComponents.IconButton("##lightLibrary", FontAwesomeIcon.Save)) ImGui.OpenPopup("##lightLibraryPopup");
+        Tip(saved ? Loc.T("这张图存了灯光：点开更新或删除")
+                  : Loc.T("把现在的灯存进主窗口当前的图（图库），以后套这张图的姿势时一并恢复"));
+        if (!ImGui.BeginPopup("##lightLibraryPopup")) return;
+        DrawLibraryRow();
+        ImGui.EndPopup();
+    }
+
+    /// <summary>照片同款、照片配色（要主窗口识别过照片）。</summary>
+    private void DrawPhotoButtons()
+    {
+        var active = _service.Active?.Id == LightRigs.PhotoRigId;
+        var hasPhoto = _hasPhoto();
+        using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.55f }, active))
+        using (ImRaii.Disabled(_busy || !hasPhoto))
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Image, Loc.T("照片同款")))
+            {
+                _service.Checkpoint();
+                Run(ApplyPhotoAsync, Loc.F("已打上「{0}」", Loc.T("照片同款")));
+            }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        {
+            var tip = Loc.T("按主窗口照片里人物脸上的明暗，估出主光从哪来、软硬、冷暖和光比，照着摆灯。\n"
+                            + "没有脸（没拍到头、背对、脸太小）时改看身上露出的皮肤；皮肤也少时按衣服的明暗强制估，只当个大概。色温只分得出冷暖。第一次点要算几秒");
+            ImGui.SetTooltip(!hasPhoto ? Loc.T("主窗口先识别一张照片") : active ? tip + "\n\n" + _service.Active!.Description : tip);
+        }
+        UiText.SameLineIfFits(UiText.IconButtonWidth(Loc.T("照片配色")));
+        using (ImRaii.Disabled(_busy || !hasPhoto || _service.Active is null))
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Palette, Loc.T("照片配色")))
+            {
+                _service.Checkpoint();
+                Run(ApplyPhotoColorsAsync, Loc.T("已按照片换了灯的颜色"));
+            }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(!hasPhoto ? Loc.T("主窗口先识别一张照片")
+                             : Loc.T("灯的位置不动，只按照片换颜色：主光用照片主光的颜色，补光用照片里环境光的颜色，\n"
+                                     + "背后的灯用照片背景的颜色；照片背景不暗时再加一盏照向身后的背景光。先选一套方案"));
+    }
+
+    private string _rigSearch = "";
+    private string? _tabRig;   // 页签上次跟着跳的方案
+
+    /// <summary>
+    /// 方案：按「人像 / 电影感 / 情景 / 我的」分页签，每个方案一张卡片（灯照在球上的小图 + 名字），点一下就打上。
+    /// 右上角搜索：有字时不分页签，列出名字或说明里带这几个字的方案。
+    /// </summary>
+    private void DrawRigs()
+    {
+        // 搜索框和页签在同一行：先画右边的搜索框，再回到行首画页签
+        var searchW = 120 * ImGuiHelpers.GlobalScale;
+        var start = ImGui.GetCursorScreenPos();
+        ImGui.SetCursorScreenPos(new Vector2(ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X - searchW, start.Y));
+        ImGui.SetNextItemWidth(searchW);
+        ImGui.InputTextWithHint("##rigSearch", Loc.T("搜索方案"), ref _rigSearch, 40);
+        Tip(Loc.T("按名字或说明找方案"));
+        var query = _rigSearch.Trim();
+        if (query.Length > 0)
+        {
+            var found = _service.Rigs.Where(r => Loc.T(r.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
+                                                 || r.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                                 || Loc.T(r.Description).Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (found.Count == 0) ImGui.TextDisabled(Loc.T("没有找到这样的方案"));
+            else DrawRigCards(found);
+            return;
+        }
+        ImGui.SetCursorScreenPos(start);
+        // 换了方案（撤销、套图库里的灯、3D 布光里加灯……）时跳到它所在的页签
+        string? jump = null;
+        if (_service.Active?.Id != _tabRig)
+        {
+            _tabRig = _service.Active?.Id;
+            if (_service.Active is { } active && active.Id != LightRigs.PhotoRigId && active.Id != LightRigs.ManualRigId)
+            {
+                jump = LightRigs.CategoryOf(active);
+                _scrollToActive = true;
             }
         }
-        if (SceneWindow is { } scene)
+        if (!ImGui.BeginTabBar("##rigTabs")) return;
+        foreach (var category in LightRigs.Categories)
         {
-            UiText.SameLineIfFits(UiText.IconButtonWidth(Loc.T("3D 布光")));
-            using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.55f }, scene.IsOpen))
-                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Cube, Loc.T("3D 布光")))
-                    scene.IsOpen = !scene.IsOpen;
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(Loc.T("展开 / 收起 3D 布光窗口：贴在这个窗口右边，宽度可以拖"));
+            var open = ImGui.BeginTabItem(Loc.T(category) + "##rigTab" + category,
+                                          category == jump ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None);
+            Tip(Loc.T("点一个方案，给主窗口当前的角色打光（灯跟着人和镜头摆）"));
+            if (!open) continue;
+            var rigs = _service.Rigs.Where(r => LightRigs.CategoryOf(r) == category).ToList();
+            if (category == "我的") DrawMyRigs(rigs);
+            else
+            {
+                if (category == "实验")
+                {
+                    // 只占一行（放不下就截断，悬停看全文）：自动换行的话行数随窗口竖滚动条出没变化，也会让界面来回跳
+                    var hint = Loc.T("这一页演示「添加灯」菜单里新灯具的用法：套上后点开每盏灯，照着说明里的「试试」改参数，调好了存成自己的方案");
+                    ImGui.TextColored(Grey, UiText.Ellipsize(hint, ImGui.GetContentRegionAvail().X));
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+                }
+                DrawRigCards(rigs);
+            }
+            ImGui.EndTabItem();
         }
-        UiText.SameLineIfFits(UiText.CheckboxWidth(Loc.T("跟随镜头")));
-        var follow = _config.LightFollowCamera;
-        if (ImGui.Checkbox(Loc.T("跟随镜头"), ref follow))
+        ImGui.EndTabBar();
+    }
+
+    /// <summary>「我的」页签：自己存的方案，下面把现在的灯存成新方案。</summary>
+    private void DrawMyRigs(IReadOnlyList<LightRig> rigs)
+    {
+        if (rigs.Count == 0) ImGui.TextDisabled(Loc.T("还没有自己存的方案：调好灯以后在下面起个名字存起来"));
+        else DrawRigCards(rigs);
+        ImGui.SetNextItemWidth(Math.Min(200 * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.6f));
+        ImGui.InputTextWithHint("##saveName", Loc.T("方案名字"), ref _saveName, 40);
+        ImGui.SameLine();
+        using (ImRaii.Disabled(string.IsNullOrWhiteSpace(_saveName) || _service.Active is null))
+            if (ImGui.Button(Loc.T("存成我的方案")))
+            {
+                _service.SaveCustom(_saveName.Trim());
+                _pi.SavePluginConfig(_config);
+                SetStatus(Loc.F("已存成「{0}」：换地图、换站位都能直接用；「整套恢复原样」之后回到存的这一份", _saveName.Trim()), Green);
+                _saveName = "";
+            }
+        Tip(Loc.T("把现在的灯（逐盏改过的都算）存成自己的方案"));
+    }
+
+    private bool _scrollToActive;   // 换了方案后把卡片条滚到它那里
+
+    /// <summary>
+    /// 方案卡片排成一行，放不下时下面出现横向滚动条（拖滚动条、Shift+滚轮；窗口本身不用上下滚时直接滚轮也行）。
+    /// 每张卡片：小图（灯照在球上，从镜头看）+ 名字；正在用的描边。自己存的方案右键删除。
+    /// </summary>
+    private void DrawRigCards(IReadOnlyList<LightRig> rigs)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var style = ImGui.GetStyle();
+        var cardW = 84 * scale;
+        var radius = 23 * scale;
+        var size = new Vector2(cardW, radius * 2 + ImGui.GetTextLineHeight() + 14 * scale);
+        var contentW = rigs.Count * cardW + (rigs.Count - 1) * style.ItemSpacing.X;
+        var overflow = contentW > ImGui.GetContentRegionAvail().X;
+        var parentScrolls = ImGui.GetScrollMaxY() > 0;
+        // 高度固定（总给滚动条留位置）：要是按放不放得下变高变矮，窗口的竖滚动条出现 / 消失会让宽度变、放不放得下跟着变，
+        // 高度又跟着变……来回切，整个界面每帧抽一下
+        var height = size.Y + style.ScrollbarSize + 2 * scale;
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero))
+        using (var strip = ImRaii.Child("##rigStrip", new Vector2(0, height), false, ImGuiWindowFlags.HorizontalScrollbar))
         {
-            _config.LightFollowCamera = follow;
-            _pi.SavePluginConfig(_config);
+            if (strip)
+            {
+                // 窗口不用上下滚时，滚轮直接左右滚卡片（要上下滚的窗口里滚轮留给窗口，Shift+滚轮左右滚）
+                var wheel = ImGui.GetIO().MouseWheel;
+                if (overflow && !parentScrolls && wheel != 0 && ImGui.IsWindowHovered())
+                    ImGui.SetScrollX(ImGui.GetScrollX() - wheel * (cardW + style.ItemSpacing.X));
+                var dl = ImGui.GetWindowDrawList();
+                for (var i = 0; i < rigs.Count; i++)
+                {
+                    var rig = rigs[i];
+                    if (i > 0) ImGui.SameLine();
+                    var pos = ImGui.GetCursorScreenPos();
+                    if (ImGui.InvisibleButton("##rig" + rig.Id + "_" + i, size) && !_busy) Apply(rig);
+                    var hovered = ImGui.IsItemHovered();
+                    if (hovered)
+                        ImGui.SetTooltip(Loc.T(rig.Name) + "\n" + (rig.Custom ? Loc.T("自己存的方案；右键删除") : Loc.T(rig.Description)));
+                    if (rig.Custom && ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##rigMenu" + rig.Id);
+                    var active = _service.Active?.Id == rig.Id;
+                    if (active && _scrollToActive)
+                    {
+                        ImGui.SetScrollHereX(0.5f);
+                        _scrollToActive = false;
+                    }
+                    var rounding = 6 * scale;
+                    dl.AddRectFilled(pos, pos + size, active ? ImGui.GetColorU32(PosegraphTheme.Accent with { W = 0.3f })
+                                                             : ImGui.GetColorU32(hovered ? ImGuiCol.FrameBgHovered : ImGuiCol.FrameBg), rounding);
+                    if (active) dl.AddRect(pos, pos + size, ImGui.GetColorU32(PosegraphTheme.Accent), rounding, ImDrawFlags.None, 1.5f * scale);
+                    LightBall.DrawRig(dl, new Vector2(pos.X + cardW / 2, pos.Y + 5 * scale + radius), radius, rig);
+                    var name = UiText.Ellipsize(Loc.T(rig.Name), cardW - 6 * scale);
+                    var textW = ImGui.CalcTextSize(name).X;
+                    dl.AddText(new Vector2(pos.X + (cardW - textW) / 2, pos.Y + 8 * scale + radius * 2), ImGui.GetColorU32(ImGuiCol.Text), name);
+                    if (rig.Custom && ImGui.BeginPopup("##rigMenu" + rig.Id))
+                    {
+                        if (ImGui.MenuItem(Loc.T("删除这个方案")))
+                        {
+                            _service.DeleteCustom(rig);
+                            _pi.SavePluginConfig(_config);
+                        }
+                        ImGui.EndPopup();
+                    }
+                }
+            }
         }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(Loc.T("转镜头时灯跟着转，始终从镜头这一侧照亮脸"));
-        UiText.SameLineIfFits(110 * ImGuiHelpers.GlobalScale + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(Loc.T("打光范围")).X);
-        DrawFraming();
-        UiText.SameLineIfFits(UiText.CheckboxWidth(Loc.T("跟随角色")));
-        if (Check(Loc.T("跟随角色"), _config.LightFollowSubject, v => _config.LightFollowSubject = v,
-                  Loc.T("角色换了姿势、被挪动或转身后自动重新摆灯（在 Brio 里手动改骨骼后点「重新摆」）")))
-            _pi.SavePluginConfig(_config);
-        DrawPeople();
-        DrawLibraryRow();
     }
 
     /// <summary>第 g 套的名字：「第 N 套：角色名…」，单独调过的加标记。</summary>
@@ -318,12 +510,6 @@ public sealed class LightingWindow : Window
                 if (index == primary && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                     ImGui.SetTooltip(Loc.T("主窗口选的角色总是照（灯的方向按他定）"));
             }
-            if (_service.Active is not null && _service.PeopleCount > 0)
-            {
-                var info = Loc.F("照 {0} 个人，{1} 套灯", _service.PeopleCount, _service.Groups.Count - _service.DroppedGroups);
-                if (_service.DroppedGroups > 0) ImGui.TextColored(Yellow, info + Loc.F("；灯太多，离镜头远的 {0} 组没打（可以改用「一组」或「自动」）", _service.DroppedGroups));
-                else ImGui.TextDisabled(info);
-            }
         }
         if (changed && _service.Active is not null)
             Run(() => _service.ReplaceAsync(_actor()), Loc.T("已按新的「照谁」重新摆"));
@@ -355,7 +541,7 @@ public sealed class LightingWindow : Window
                                    + "范围大时灯会离远一些、光斑放宽，整个人都照得到"));
     }
 
-    /// <summary>把现在的灯存进主窗口当前的图（图库）：以后给角色套这张图的姿势时一并恢复。</summary>
+    /// <summary>存进图库的弹出框：把现在的灯存进主窗口当前的图，以后给角色套这张图的姿势时一并恢复。</summary>
     private void DrawLibraryRow()
     {
         var sha1 = _imageSha1();
@@ -368,6 +554,7 @@ public sealed class LightingWindow : Window
                     _library.WriteLighting(sha1!, snapshot);
                     SetStatus(Loc.T("已把灯光存进主窗口当前的图：以后套这张图的姿势时一并恢复"), Green);
                 }
+                ImGui.CloseCurrentPopup();
             }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(sha1 is null ? Loc.T("主窗口先打开一张图库里的图")
@@ -379,54 +566,69 @@ public sealed class LightingWindow : Window
             {
                 _library.DeleteLighting(sha1!);
                 SetStatus(Loc.T("已删除这张图存的灯光"), Grey);
+                ImGui.CloseCurrentPopup();
             }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(Loc.T("删除这张图存的灯光（现在的灯不变）"));
-        ImGui.SameLine();
         if (Check(Loc.T("套姿势时恢复"), _config.LightRestoreFromLibrary, v => _config.LightRestoreFromLibrary = v,
                   Loc.T("给角色套主窗口的图时，这张图存过灯光就一并打上")))
             _pi.SavePluginConfig(_config);
-        if (saved)
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(Green, Loc.T("这张图存了灯光"));
-        }
+        if (saved) ImGui.TextColored(Green, Loc.T("这张图存了灯光"));
     }
 
+    private bool _moreTweaks;
+
+    /// <summary>整体调整：常用的亮度、冷暖一行；灯距、补光、恢复默认在「更多」里。右键滑杆单独恢复默认。</summary>
     private void DrawTweaks()
     {
         var t = _service.Tweaks;
         var d = RigTweaks.Default;
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(Loc.T("整体调整（右键滑杆单独恢复默认）"));
-        ImGui.SameLine();
-        using (ImRaii.Disabled(t == d))
-            if (ImGui.SmallButton(Loc.T("恢复默认") + "##tweaksReset"))
-            {
-                _service.Checkpoint();
-                _service.Tweaks = d;
-                _service.Refresh();
-            }
-        Tip(Loc.T("整体亮度、冷暖、灯距、补光全部回到默认（不动每盏灯自己的参数）"));
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var moreLabel = _moreTweaks ? Loc.T("收起") : Loc.T("更多");
+        var moreW = ImGui.CalcTextSize(moreLabel).X + ImGui.GetStyle().FramePadding.X * 2;
+        var half = (ImGui.GetContentRegionAvail().X - moreW - spacing * 2) / 2;
         var brightness = t.Brightness;
         var warmth = t.Warmth;
         var distance = t.Distance;
         var fill = t.Fill;
         var changed = false;
-        changed |= Slider(Loc.T("整体亮度"), ref brightness, 0.1f, 3f, "%.2f", reset: d.Brightness);
-        changed |= Slider(Loc.T("冷暖"), ref warmth, -2500f, 2500f, warmth >= 0 ? "+%.0f K" : "%.0f K", Loc.T("负值更暖、正值更冷（加在每盏灯的色温上；自选颜色的灯不受影响）"), d.Warmth);
-        changed |= Slider(Loc.T("灯距"), ref distance, 0.5f, 2.5f, "×%.2f", Loc.T("所有灯离脸的距离倍数：近了光更硬更集中"), d.Distance);
-        changed |= Slider(Loc.T("补光##fillScale"), ref fill, 0f, 1.5f, "×%.2f",
-                          Loc.T("补光（主光以外、在脸前面的灯）的亮度倍数：小了光比更大、更有立体感；场景本身已经很亮时调小"), d.Fill);
+        changed |= Slider("##brightness", ref brightness, 0.1f, 3f, Loc.T("整体亮度") + " %.2f",
+                          Loc.T("所有灯一起变亮 / 变暗（右键恢复默认）"), d.Brightness, half);
+        ImGui.SameLine();
+        changed |= Slider("##warmth", ref warmth, -2500f, 2500f, Loc.T("冷暖") + (warmth >= 0 ? " +%.0f K" : " %.0f K"),
+                          Loc.T("负值更暖、正值更冷（加在每盏灯的色温上；自选颜色的灯不受影响）。右键恢复默认"), d.Warmth, half);
+        ImGui.SameLine();
+        if (ImGui.Button(moreLabel + "##moreTweaks")) _moreTweaks = !_moreTweaks;
+        Tip(Loc.T("灯距、补光，和整体调整全部恢复默认"));
+        if (_moreTweaks)
+        {
+            changed |= Slider("##distance", ref distance, 0.5f, 2.5f, Loc.T("灯距") + " ×%.2f",
+                              Loc.T("所有灯离脸的距离倍数：近了光更硬更集中。右键恢复默认"), d.Distance, half);
+            ImGui.SameLine();
+            changed |= Slider("##fillScale", ref fill, 0f, 1.5f, Loc.T("补光") + " ×%.2f",
+                              Loc.T("补光（主光以外、在脸前面的灯）的亮度倍数：小了光比更大、更有立体感；场景本身已经很亮时调小。右键恢复默认"),
+                              d.Fill, half);
+            ImGui.SameLine();
+            using (ImRaii.Disabled(t == d))
+                if (ImGui.Button(Loc.T("恢复默认") + "##tweaksReset"))
+                {
+                    _service.Checkpoint();
+                    _service.Tweaks = d;
+                    _service.Refresh();
+                }
+            Tip(Loc.T("整体亮度、冷暖、灯距、补光全部回到默认（不动每盏灯自己的参数）"));
+        }
         if (!changed) return;
         _service.Tweaks = t with { Brightness = brightness, Warmth = warmth, Distance = distance, Fill = fill };
         _service.Refresh();
     }
 
+    /// <summary>
+    /// 灯列表（一行一盏：开关、颜色、名字和种类、亮度、独显、更多）和下面选中的那盏灯的参数。
+    /// 没选中时自动选第一盏。UiPreview 也按名字调这个方法。
+    /// </summary>
     private void DrawLights()
     {
-        if (_openSelected) ImGui.SetNextItemOpen(true);   // 3D 布光窗口点了灯：把「逐盏调整」也展开
-        if (!ImGui.CollapsingHeader(Loc.T("逐盏调整"))) return;
         if (_service.Active is null)
         {
             ImGui.TextDisabled(Loc.T("先在上面选一个方案，或者从空白开始加灯："));
@@ -434,6 +636,18 @@ public sealed class LightingWindow : Window
             return;
         }
         DrawGroupPicker();
+        DrawPeopleInfo();
+        if (_service.SelectedLight is not { } current || current >= _service.Lights.Count)
+            _service.SelectedLight = _service.Lights.Count > 0 ? 0 : null;
+        var changed = false;
+        using (ImRaii.PushStyle(ImGuiStyleVar.SelectableTextAlign, new Vector2(0, 0.5f)))
+            for (var i = 0; i < _service.Lights.Count; i++)
+            {
+                var action = DrawLightRow(i);
+                if (action == LightAction.Removed) break;   // 下标变了，下一帧再画
+                changed |= action == LightAction.Changed;
+            }
+        if (changed) _service.Refresh();
         DrawAddLight();
         ImGui.SameLine();
         using (ImRaii.Disabled(!_service.IsRigModified))
@@ -444,190 +658,344 @@ public sealed class LightingWindow : Window
                 SetStatus(Loc.T("已恢复成刚套方案时的样子"), Grey);
             }
         Tip(_service.IsManual
-                ? Loc.T("这些灯是从空白开始加的，没有原样可回；先在下面存成我的方案，之后就能恢复成存的样子")
+                ? Loc.T("这些灯是从空白开始加的，没有原样可回；先在「我的」页签存成我的方案，之后就能恢复成存的样子")
                 : Loc.T("所有灯恢复成刚套方案时的样子：逐盏改的参数、加删的灯、单独调过的套、关掉的灯都去掉（整体亮度这些不动）"));
-        var changed = false;
-        for (var i = 0; i < _service.Lights.Count; i++)
+        DrawInspector();
+        _openSelected = false;
+    }
+
+    /// <summary>多人时：照了几个人、几套灯；灯太多没打的组。</summary>
+    private void DrawPeopleInfo()
+    {
+        if (_config.LightPeople == "single" || _service.PeopleCount == 0) return;
+        var info = Loc.F("照 {0} 个人，{1} 套灯", _service.PeopleCount, _service.Groups.Count - _service.DroppedGroups);
+        if (_service.DroppedGroups > 0)
+            WrappedColored(Yellow, info + Loc.F("；灯太多，离镜头远的 {0} 组没打（可以改用「一组」或「自动」）", _service.DroppedGroups));
+        else ImGui.TextDisabled(info);
+    }
+
+    private static string KindName(LightKind kind) => kind switch
+    {
+        LightKind.Spot => Loc.T("聚光"),
+        LightKind.Flat => Loc.T("面光"),
+        LightKind.Line => Loc.T("灯管"),
+        _ => Loc.T("点光"),
+    };
+
+    /// <summary>灯列表的一行：开关、颜色块、名字（点了选中）、亮度（左右拖）、独显、更多（恢复原样、删掉）。</summary>
+    private LightAction DrawLightRow(int i)
+    {
+        var l = _service.Lights[i];
+        using var id = ImRaii.PushId(i);
+        var scale = ImGuiHelpers.GlobalScale;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var frame = ImGui.GetFrameHeight();
+        var action = LightAction.None;
+        var muted = _service.Muted.Contains(i);
+        if (ImGuiComponents.IconButton("##mute", muted ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye))
         {
-            var l = _service.Lights[i];
-            using var id = ImRaii.PushId(i);
-            var selected = _service.SelectedLight == i;
-            if (selected && _openSelected) ImGui.SetNextItemOpen(true);
-            var flags = ImGuiTreeNodeFlags.AllowItemOverlap | (selected ? ImGuiTreeNodeFlags.Selected : 0);
-            var open = ImGui.TreeNodeEx(LightRigs.DisplayName(l.Name) + (_service.IsModified(i) ? " *" : "") + "###light", flags);
-            if (ImGui.IsItemClicked()) _service.SelectedLight = i;
-            var action = DrawLightButtons(i);
-            if (action == LightAction.Removed)
+            _service.Checkpoint();
+            if (!_service.Muted.Remove(i)) _service.Muted.Add(i);
+            action = LightAction.Changed;
+        }
+        Tip(muted ? Loc.T("打开这盏灯") : Loc.T("关掉这盏灯（方案里保留，存方案时照常保存）"));
+        ImGui.SameLine();
+        var color = LightBall.ColorOf(l with { Power = 1 });
+        color /= MathF.Max(MathF.Max(color.X, MathF.Max(color.Y, color.Z)), 1e-4f);
+        if (ImGui.ColorButton("##color", new Vector4(Gamma(color.X), Gamma(color.Y), Gamma(color.Z), 1),
+                              ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoDragDrop, new Vector2(frame * 0.6f, frame)))
+            _service.SelectedLight = i;
+        ImGui.SameLine();
+        var dragW = 58 * scale;
+        var button = frame + 8 * scale;
+        var nameW = MathF.Max(ImGui.GetContentRegionAvail().X - dragW - button * 2 - spacing * 3, 40 * scale);
+        var selected = _service.SelectedLight == i;
+        var name = LightRigs.DisplayName(l.Name) + "  ·  " + KindName(l.Kind) + (_service.IsModified(i) ? " *" : "");
+        using (ImRaii.PushColor(ImGuiCol.Text, Grey, muted))
+            if (ImGui.Selectable(UiText.Ellipsize(name, nameW - 8 * scale) + "##row", selected, ImGuiSelectableFlags.None, new Vector2(nameW, frame)))
+                _service.SelectedLight = i;
+        Tip(Loc.T("点一下在下面调这盏灯"));
+        ImGui.SameLine();
+        var power = l.Power;
+        ImGui.SetNextItemWidth(dragW);
+        if (ImGui.DragFloat("##power", ref power, 0.01f, 0f, 3f, "%.2f"))
+        {
+            _service.Lights[i] = l with { Power = Math.Clamp(power, 0f, 3f) };
+            action = LightAction.Changed;
+        }
+        if (ImGui.IsItemActivated()) _service.Checkpoint();
+        Tip(Loc.T("亮度：左右拖，双击或 Ctrl+点击输入数字"));
+        ImGui.SameLine();
+        var solo = _service.Solo == i;
+        using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.7f }, solo))
+            if (ImGuiComponents.IconButton("##solo", FontAwesomeIcon.Crosshairs))
             {
-                if (open) ImGui.TreePop();
-                break;   // 下标变了，下一帧再画
+                _service.Solo = solo ? null : i;
+                action = LightAction.Changed;
             }
-            changed |= action == LightAction.Changed;
-            if (!open) continue;
-            l = _service.Lights[i];   // 可能刚恢复过原样
-            var az = l.Azimuth;
-            var el = l.Elevation;
-            var dist = l.Distance;
-            var kelvin = l.Kelvin;
-            var rgb = l.Rgb;
-            var power = l.Power;
-            var angle = l.SpotAngle;
-            var soft = l.Softness;
-            var shadows = l.Shadows;
-            var aimYaw = l.AimYaw;
-            var aimPitch = l.AimPitch;
-            var gobo = l.Gobo;
-            var kind = Math.Max(Array.IndexOf(KindOrder, l.Kind), 0);
-            var length = l.Length;
-            var roll = l.Roll;
-            var decay = (int)l.Decay;
-            var skewX = l.SkewX;
-            var skewY = l.SkewY;
-            var sceneShadows = l.SceneShadows;
-            var specular = l.Specular;
-            var motion = l.GoboMotion;
-            var effect = (int)l.Effect;
-            var speed = l.EffectSpeed;
-            var amount = l.EffectAmount;
-            var c = false;
-            ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
-            c |= Discrete(ImGui.Combo(Loc.T("种类"), ref kind, [Loc.T("点光"), Loc.T("聚光"), Loc.T("面光"), Loc.T("灯管")], KindOrder.Length));
-            Tip(Loc.T("点光：向四周发光；聚光：锥形光斑；面光：一块方形的平行光；\n灯管：一根发光的长管（LED 灯条、霓虹灯管），光沿着管子铺开，眼睛里是一道长条反光"));
-            SameLineIfFits(CheckboxWidth(Loc.T("投影")));
-            c |= Discrete(ImGui.Checkbox(Loc.T("投影"), ref shadows));
-            Tip(Loc.T("这盏灯照出影子（吃性能；多人分组打光时只有离镜头最近的两组开）"));
-            if (shadows)
+        Tip(solo ? Loc.T("取消独显") : Loc.T("独显：只亮这一盏，看它单独的效果"));
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton("##more", FontAwesomeIcon.EllipsisH)) ImGui.OpenPopup("##lightMore");
+        Tip(Loc.T("恢复原样、删掉这盏灯"));
+        if (ImGui.BeginPopup("##lightMore"))
+        {
+            using (ImRaii.Disabled(!_service.IsModified(i)))
+                if (ImGui.MenuItem(Loc.T("恢复原样")))
+                {
+                    _service.Checkpoint();
+                    _service.ResetLight(i);
+                    action = LightAction.Changed;
+                }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(Loc.T("这盏灯恢复原样（方案里的样子，或刚加进来时的样子）"));
+            ImGui.Separator();
+            if (ImGui.MenuItem(Loc.T("删掉这盏灯")))
             {
-                SameLineIfFits(CheckboxWidth(Loc.T("场景也挡光")));
-                c |= Discrete(ImGui.Checkbox(Loc.T("场景也挡光"), ref sceneShadows));
-                Tip(Loc.T("不只角色，墙、柱子、树这些场景物体也投出影子（实验）"));
+                _service.Checkpoint();
+                _service.RemoveLight(i);
+                ImGui.EndPopup();
+                return LightAction.Removed;
             }
-            SameLineIfFits(CheckboxWidth(Loc.T("高光")));
-            c |= Discrete(ImGui.Checkbox(Loc.T("高光"), ref specular));
-            Tip(Loc.T("照出高光（皮肤、眼睛、金属上的亮点）。补光、环境光关掉更干净，只提亮度不多出反光点"));
-            ImGui.SetNextItemWidth(160 * ImGuiHelpers.GlobalScale);
-            c |= Discrete(ImGui.Combo(Loc.T("衰减"), ref decay, [Loc.T("线性（远处也亮）"), Loc.T("平方（真实的灯）"), Loc.T("立方（很快变暗）")], 3));
+            ImGui.EndPopup();
+        }
+        return action;
+    }
+
+    /// <summary>
+    /// 选中的那盏灯：上面是常用的（种类、影子、方向球、距离、亮度、颜色），
+    /// 其余分进「光的形状」「图案」「动态与高级」三个折叠区（折叠头右边写着现在的值）。
+    /// </summary>
+    private void DrawInspector()
+    {
+        if (_service.SelectedLight is not { } i || i >= _service.Lights.Count) return;
+        var l = _service.Lights[i];
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.Spacing();
+        ImGui.Separator();
+        if (_openSelected) ImGui.SetScrollHereY(0.15f);
+        using var id = ImRaii.PushId("inspector");
+        var az = l.Azimuth;
+        var el = l.Elevation;
+        var dist = l.Distance;
+        var kelvin = l.Kelvin;
+        var rgb = l.Rgb;
+        var power = l.Power;
+        var angle = l.SpotAngle;
+        var soft = l.Softness;
+        var shadows = l.Shadows;
+        var aimYaw = l.AimYaw;
+        var aimPitch = l.AimPitch;
+        var gobo = l.Gobo;
+        var kind = Math.Max(Array.IndexOf(KindOrder, l.Kind), 0);
+        var length = l.Length;
+        var roll = l.Roll;
+        var decay = (int)l.Decay;
+        var skewX = l.SkewX;
+        var skewY = l.SkewY;
+        var sceneShadows = l.SceneShadows;
+        var specular = l.Specular;
+        var motion = l.GoboMotion;
+        var effect = (int)l.Effect;
+        var speed = l.EffectSpeed;
+        var amount = l.EffectAmount;
+        var c = false;
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(LightRigs.DisplayName(l.Name));
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(90 * scale);
+        c |= Discrete(ImGui.Combo("##kind", ref kind, [Loc.T("点光"), Loc.T("聚光"), Loc.T("面光"), Loc.T("灯管")], KindOrder.Length));
+        Tip(Loc.T("点光：向四周发光；聚光：锥形光斑；面光：一块方形的平行光；\n灯管：一根发光的长管（LED 灯条、霓虹灯管），光沿着管子铺开，眼睛里是一道长条反光"));
+        UiText.SameLineIfFits(UiText.CheckboxWidth(Loc.T("影子")));
+        c |= Discrete(ImGui.Checkbox(Loc.T("影子"), ref shadows));
+        Tip(Loc.T("这盏灯照出影子（吃性能；多人分组打光时只有离镜头最近的两组开）"));
+
+        var ball = Math.Clamp(ImGui.GetContentRegionAvail().X * 0.26f, 84 * scale, 130 * scale);
+        ImGui.BeginGroup();
+        c |= DrawDirectionBall(l, ref az, ref el, ball);
+        ImGui.EndGroup();
+        ImGui.SameLine();
+        ImGui.BeginGroup();
+        c |= Slider(Loc.T("距离"), ref dist, 0.2f, 8f, "%.2f m", Loc.T("灯离脸多远（按人族中原的身高）：近了光更集中、明暗过渡更快"));
+        c |= Slider(Loc.T("亮度"), ref power, 0f, 3f, "%.2f");
+        c |= DrawLightColor(l.Id ?? i.ToString(), ref kelvin, ref rgb);
+        ImGui.EndGroup();
+
+        var newKind = KindOrder[kind];
+        string[] decayNames = [Loc.T("很远也亮（线性）"), Loc.T("真实的灯（平方）"), Loc.T("只照近处（立方）")];
+        var shapeSummary = decayNames[Math.Clamp(decay, 0, 2)]
+                           + (newKind is LightKind.Spot or LightKind.Flat ? $" · {angle:0}°" : "")
+                           + (newKind == LightKind.Line ? $" · {length:0.0} m" : "");
+        if (Fold(Loc.T("光的形状") + "###shape", shapeSummary))
+        {
+            ImGui.SetNextItemWidth(170 * scale);
+            c |= Discrete(ImGui.Combo(Loc.T("照多远"), ref decay, decayNames, 3));
             Tip(Loc.T("离灯越远暗得多快。人身上的亮度不变，变的是前后的差别：\n线性：远处的背景、后排的人也照得到，像大窗户、天光；\n平方：真实的灯；\n立方：只照亮近处，背景很快沉下去，像烛火、台灯"));
-            c |= Slider(Loc.T("方位"), ref az, -180f, 180f, "%.0f°", Loc.T("0 = 从镜头这边照，正值偏向脸转过去的一侧，±90 = 正侧面，±180 = 正后方"));
-            c |= Slider(Loc.T("仰角"), ref el, -60f, 85f, "%.0f°", Loc.T("正值从上往下照，负值从下往上"));
-            c |= Slider(Loc.T("距离"), ref dist, 0.2f, 8f, "%.2f m");
-            c |= Slider(Loc.T("亮度"), ref power, 0f, 3f, "%.2f");
-            c |= DrawLightColor(l.Id ?? i.ToString(), ref kelvin, ref rgb);
-            var newKind = KindOrder[kind];
+            if (newKind is LightKind.Spot or LightKind.Flat)
+            {
+                c |= Slider(Loc.T("光斑角度"), ref angle, 5f, 120f, "%.0f°", Loc.T("光斑多大：小了是一束集中的光，大了照一大片"));
+                c |= Slider(Loc.T("边缘柔和"), ref soft, 0f, 60f, "%.0f°", Loc.T("光斑边缘多虚：0 是一刀切的硬边"));
+            }
+            if (newKind == LightKind.Flat)
+            {
+                c |= Slider(Loc.T("旋转"), ref roll, -90f, 90f, "%.0f°", Loc.T("方形光斑绕着光轴转（遮罩片的图案跟着转）。右键归零"), 0f);
+                c |= Slider(Loc.T("光斑倾斜（上下）"), ref skewX, -80f, 80f, "%.0f°", Loc.T("灯面不动、光斜着射出去：光斑往上 / 下拉成斜的一条（窗户斜照进来的光）。右键归零"), 0f);
+                c |= Slider(Loc.T("光斑倾斜（左右）"), ref skewY, -80f, 80f, "%.0f°", Loc.T("同上，往左 / 右斜。右键归零"), 0f);
+            }
             if (newKind == LightKind.Line)
             {
                 c |= Slider(Loc.T("长度"), ref length, 0.1f, 4f, "%.2f m", Loc.T("灯管多长（按人族中原的身高，其他体型按比例）"));
                 c |= Slider(Loc.T("旋转"), ref roll, -90f, 90f, "%.0f°", Loc.T("灯管绕着对准脸的方向转：0 = 横着，±90 = 竖着。右键归零"), 0f);
             }
-            if (newKind is LightKind.Spot or LightKind.Flat)
-            {
-                c |= Slider(Loc.T("光斑角度"), ref angle, 5f, 120f, "%.0f°");
-                c |= Slider(Loc.T("边缘柔和"), ref soft, 0f, 60f, "%.0f°");
-            }
-            if (newKind == LightKind.Flat)
-            {
-                c |= Slider(Loc.T("旋转"), ref roll, -90f, 90f, "%.0f°", Loc.T("方形光斑绕着光轴转（遮罩片的图案跟着转）。右键归零"), 0f);
-                c |= Slider(Loc.T("斜切上下"), ref skewX, -80f, 80f, "%.0f°", Loc.T("灯面不动、光斜着射出去：光斑往上 / 下拉成斜的一条（窗户斜照进来的光）。右键归零"), 0f);
-                c |= Slider(Loc.T("斜切左右"), ref skewY, -80f, 80f, "%.0f°", Loc.T("同上，往左 / 右斜。右键归零"), 0f);
-            }
-            if (LightKinds.Aimed(newKind))
-            {
-                c |= Slider(Loc.T("灯头左右"), ref aimYaw, -90f, 90f, "%.0f°", Loc.T("灯头偏离「对准脸」的角度（3D 视图里拖菱形点也是改这个）。右键归零"), 0f);
-                c |= Slider(Loc.T("灯头上下"), ref aimPitch, -90f, 90f, "%.0f°", Loc.T("正值往上偏。右键归零"), 0f);
-            }
-            if (LightKinds.HasGobo(newKind))
+        }
+        if (LightKinds.HasGobo(newKind))
+        {
+            var goboSummary = gobo is null ? Loc.T("无") : Gobos.DisplayName(gobo)
+                              + (motion is { Active: true } ? " · " + Loc.T("播放动图") : "");
+            if (Fold(Loc.T("图案") + "###gobo", goboSummary))
             {
                 c |= DrawGobo(i, l.GoboFx, ref gobo);
                 if (gobo is not null) c |= DrawGoboMotion(i, gobo, ref motion);
             }
-            ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
-            c |= Discrete(ImGui.Combo(Loc.T("动态"), ref effect, [Loc.T("无"), Loc.T("闪烁"), Loc.T("呼吸"), Loc.T("环绕"), Loc.T("变色")], 5));
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(Loc.T("闪烁：烛火、坏灯管那样不规则地跳；呼吸：亮暗缓慢起伏；环绕：绕着脸转圈；变色：色相循环（霓虹）"));
+        }
+        string[] effects = [Loc.T("无"), Loc.T("闪烁"), Loc.T("呼吸"), Loc.T("环绕"), Loc.T("变色")];
+        if (Fold(Loc.T("动态与高级") + "###advanced", effect != 0 ? effects[Math.Clamp(effect, 0, 4)] : null))
+        {
+            ImGui.SetNextItemWidth(120 * scale);
+            c |= Discrete(ImGui.Combo(Loc.T("动态"), ref effect, effects, effects.Length));
+            Tip(Loc.T("闪烁：烛火、坏灯管那样不规则地跳；呼吸：亮暗缓慢起伏；环绕：绕着脸转圈；变色：色相循环（霓虹）"));
             if (effect != 0)
             {
                 c |= Slider(Loc.T("快慢"), ref speed, 0.1f, 5f, "×%.1f");
-                c |= Slider(Loc.T("幅度"), ref amount, 0f, 1f, "%.2f",
-                            Loc.T("闪烁、呼吸：暗下去多少；环绕：转多快；变色：颜色多鲜艳"));
+                c |= Slider(Loc.T("幅度"), ref amount, 0f, 1f, "%.2f", Loc.T("闪烁、呼吸：暗下去多少；环绕：转多快；变色：颜色多鲜艳"));
             }
-            if (c)
+            if (shadows)
             {
-                _service.Lights[i] = l with
-                {
-                    Kind = KindOrder[kind], Azimuth = az, Elevation = el, Distance = dist, Kelvin = kelvin, Rgb = rgb,
-                    Power = power, SpotAngle = angle, Softness = soft, Shadows = shadows, AimYaw = aimYaw, AimPitch = aimPitch,
-                    Effect = (LightEffect)effect, EffectSpeed = speed, EffectAmount = amount, Gobo = gobo,
-                    Length = length, Roll = roll, Decay = (LightDecay)decay, SkewX = skewX, SkewY = skewY,
-                    SceneShadows = sceneShadows, Specular = specular, GoboMotion = GoboMotion.Normalize(motion),
-                };
-                _service.SelectedLight = i;
-                changed = true;
+                c |= Discrete(ImGui.Checkbox(Loc.T("场景也挡光"), ref sceneShadows));
+                Tip(Loc.T("不只角色，墙、柱子、树这些场景物体也投出影子（实验）"));
+                ImGui.SameLine();
             }
-            ImGui.TreePop();
+            c |= Discrete(ImGui.Checkbox(Loc.T("高光"), ref specular));
+            Tip(Loc.T("照出高光（皮肤、眼睛、金属上的亮点）。补光、环境光关掉更干净，只提亮度不多出反光点"));
+            c |= Slider(Loc.T("方位"), ref az, -180f, 180f, "%.0f°", Loc.T("精确的方向（和方向球是同一个值）：0 = 从镜头这边照，正值偏向脸转过去的一侧，±90 = 正侧面，±180 = 正后方"));
+            c |= Slider(Loc.T("仰角"), ref el, -60f, 85f, "%.0f°", Loc.T("正值从上往下照，负值从下往上"));
+            if (LightKinds.Aimed(newKind))
+            {
+                c |= Slider(Loc.T("偏离脸（左右）"), ref aimYaw, -90f, 90f, "%.0f°", Loc.T("灯头偏离「对准脸」的角度（3D 视图里拖菱形点也是改这个）。右键归零"), 0f);
+                c |= Slider(Loc.T("偏离脸（上下）"), ref aimPitch, -90f, 90f, "%.0f°", Loc.T("正值往上偏。右键归零"), 0f);
+            }
         }
-        if (changed) _service.Refresh();
-        _openSelected = false;
-        ImGui.Spacing();
-        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        ImGui.InputTextWithHint("##saveName", Loc.T("方案名字"), ref _saveName, 40);
-        ImGui.SameLine();
-        using (ImRaii.Disabled(string.IsNullOrWhiteSpace(_saveName)))
-            if (ImGui.Button(Loc.T("存成我的方案")))
-            {
-                _service.SaveCustom(_saveName.Trim());
-                _pi.SavePluginConfig(_config);
-                SetStatus(Loc.F("已存成「{0}」：换地图、换站位都能直接用；「整套恢复原样」之后回到存的这一份", _saveName.Trim()), Green);
-                _saveName = "";
-            }
+        if (!c) return;
+        _service.Lights[i] = l with
+        {
+            Kind = KindOrder[kind], Azimuth = az, Elevation = el, Distance = dist, Kelvin = kelvin, Rgb = rgb,
+            Power = power, SpotAngle = angle, Softness = soft, Shadows = shadows, AimYaw = aimYaw, AimPitch = aimPitch,
+            Effect = (LightEffect)effect, EffectSpeed = speed, EffectAmount = amount, Gobo = gobo,
+            Length = length, Roll = roll, Decay = (LightDecay)decay, SkewX = skewX, SkewY = skewY,
+            SceneShadows = sceneShadows, Specular = specular, GoboMotion = GoboMotion.Normalize(motion),
+        };
+        _service.Refresh();
+    }
+
+    /// <summary>折叠区标题；右边灰字写着现在的值（收起时也看得到）。</summary>
+    private static bool Fold(string label, string? summary)
+    {
+        var open = ImGui.CollapsingHeader(label, ImGuiTreeNodeFlags.AllowItemOverlap);
+        if (string.IsNullOrEmpty(summary)) return open;
+        var visible = label[..Math.Max(label.IndexOf("##", StringComparison.Ordinal), 0)];
+        var room = ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(visible).X - ImGui.GetFrameHeight() * 2;
+        var text = UiText.Ellipsize(summary, MathF.Max(room, 20 * ImGuiHelpers.GlobalScale));
+        ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(text).X - ImGui.GetStyle().FramePadding.X * 2);
+        ImGui.TextDisabled(text);
+        return open;
     }
 
     /// <summary>
-    /// 动态遮罩片：图案流动、摇曳、旋转、叠上水波，或播放自定义的 GIF。第一次选要在后台做一圈动画帧（几秒），做好之前灯上是静止的图案。
+    /// 方向球：从镜头看过去的一个球，被这盏灯照着；拖圆点改方位 / 仰角（画面右边就是画面右边）。
+    /// 实心点 = 灯在人前面（镜头这一侧），空心 = 在人后面；下面的按钮换前后。
+    /// </summary>
+    private bool DrawDirectionBall(LightSpec l, ref float az, ref float el, float size)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var side = _service.Subject is { } subject ? LightRigs.SideOf(subject, _service.Camera) : 1f;
+        var pos = ImGui.GetCursorScreenPos();
+        var radius = size / 2 - 4 * scale;
+        var center = pos + new Vector2(size / 2);
+        ImGui.InvisibleButton("##ball", new Vector2(size));
+        var changed = false;
+        if (ImGui.IsItemActivated()) _service.Checkpoint();
+        var dir = LightBall.Direction(az, el, side);
+        var front = dir.Z >= 0;
+        if (ImGui.IsItemActive())
+        {
+            var m = (ImGui.GetIO().MousePos - center) / radius;
+            var (x, y) = (m.X, -m.Y);
+            var r = MathF.Sqrt(x * x + y * y);
+            if (r > 1) (x, y) = (x / r, y / r);
+            var z = MathF.Sqrt(MathF.Max(0, 1 - x * x - y * y)) * (front ? 1 : -1);
+            var newAz = MathF.Atan2(x, z) * 180f / MathF.PI * side;
+            var newEl = Math.Clamp(MathF.Asin(Math.Clamp(y, -1f, 1f)) * 180f / MathF.PI, -60f, 85f);
+            if (MathF.Abs(newAz - az) > 0.05f || MathF.Abs(newEl - el) > 0.05f)
+            {
+                (az, el) = (MathF.Round(newAz), MathF.Round(newEl));
+                changed = true;
+                dir = LightBall.Direction(az, el, side);
+            }
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Loc.T("拖圆点改灯从哪个方向照（从镜头看过去，右边就是画面右边）。\n实心 = 灯在人前面，空心 = 在人后面；点下面的按钮换前后"));
+        var dl = ImGui.GetWindowDrawList();
+        LightBall.DrawLights(dl, center, radius, [(dir, LightBall.ColorOf(l with { Power = MathF.Max(l.Power, 0.8f) }))]);
+        var guide = ImGui.GetColorU32(ImGuiCol.Border);
+        dl.AddLine(center - new Vector2(radius, 0), center + new Vector2(radius, 0), guide);
+        dl.AddLine(center - new Vector2(0, radius), center + new Vector2(0, radius), guide);
+        var p = center + new Vector2(dir.X, -dir.Y) * radius;
+        var accent = ImGui.GetColorU32(PosegraphTheme.Accent);
+        if (dir.Z >= 0)
+        {
+            dl.AddCircleFilled(p, 5.5f * scale, accent);
+            dl.AddCircle(p, 5.5f * scale, ImGui.GetColorU32(new Vector4(1, 1, 1, 0.9f)), 16, 1.5f * scale);
+        }
+        else dl.AddCircle(p, 5.5f * scale, accent, 16, 2.5f * scale);
+        if (ImGui.Button((dir.Z >= 0 ? Loc.T("在人前面") : Loc.T("在人后面")) + "##ballSide", new Vector2(size, 0)))
+        {
+            _service.Checkpoint();
+            var screen = az * side;
+            screen = (screen >= 0 ? 180f : -180f) - screen;
+            az = screen * side;
+            changed = true;
+        }
+        Tip(Loc.T("把灯换到人的前面 / 后面（左右、高低不变）"));
+        return changed;
+    }
+
+    /// <summary>
+    /// 自定义图片里的 GIF：勾上就一帧帧投出去（投影仪）。第一次要在后台把每帧做好（几秒），做好之前灯上是静止的第一帧。
     /// </summary>
     private bool DrawGoboMotion(int light, string gobo, ref GoboMotion? motion)
     {
-        var m = motion ?? new GoboMotion();
-        var changed = false;
-        List<(GoboMotionKind Kind, string Name)> kinds =
-        [
-            (GoboMotionKind.None, Loc.T("不动")), (GoboMotionKind.Drift, Loc.T("流动")), (GoboMotionKind.Sway, Loc.T("摇曳")),
-            (GoboMotionKind.Spin, Loc.T("旋转")), (GoboMotionKind.Water, Loc.T("水波")),
-        ];
-        if (CustomGobos.IsCustom(gobo) && GoboAnimator.IsGif(gobo)) kinds.Add((GoboMotionKind.Play, Loc.T("播放动图")));
-        var index = Math.Max(kinds.FindIndex(k => k.Kind == m.Kind), 0);
-        ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
-        if (Discrete(ImGui.Combo(Loc.T("图案动态"), ref index, [.. kinds.Select(k => k.Name)], kinds.Count)))
+        if (!CustomGobos.IsCustom(gobo) || !GoboAnimator.IsGif(gobo))
         {
-            m = m with { Kind = kinds[index].Kind, Direction = 0 };
-            changed = true;
+            if (motion is null) return false;
+            motion = null;   // 换成了不是 GIF 的图：旧的动态（包括旧版的流动、摇曳）去掉
+            return true;
         }
-        Tip(Loc.T("让投出来的图案动起来：\n流动：图案一直往一个方向走（片子自动平铺），雨幕、流云、数据流；\n摇曳：轻轻晃，风吹树影；\n旋转：绕光轴转圈，风扇影、舞台转盘灯；\n水波：叠上游戏水面的焦散，泳池、水族馆、水下的光；\n播放动图：自定义图片里的 GIF 一帧帧投出去（投影仪）\n第一次要在后台做几秒，做好之前是静止的"));
-        if (m.Kind == GoboMotionKind.None)
+        var play = motion is { Active: true };
+        var changed = Discrete(ImGui.Checkbox(Loc.T("播放动图"), ref play));
+        Tip(Loc.T("把 GIF 一帧帧投出去（投影仪）。第一次要在后台做几秒，做好之前是静止的"));
+        if (!play)
         {
             motion = null;
             return changed;
         }
+        var m = motion is { Active: true } ? motion : new GoboMotion(GoboMotionKind.Play);
         var speed = m.Speed;
-        var amount = m.Amount;
-        var direction = m.Direction;
-        if (m.Kind is GoboMotionKind.Drift or GoboMotionKind.Spin)
-        {
-            SameLineIfFits(90 * ImGuiHelpers.GlobalScale);
-            ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
-            string[] directions = m.Kind == GoboMotionKind.Drift
-                ? [Loc.T("往右"), Loc.T("往左"), Loc.T("往上"), Loc.T("往下")]
-                : [Loc.T("正转"), Loc.T("反转")];
-            direction = Math.Clamp(direction, 0, directions.Length - 1);
-            changed |= Discrete(ImGui.Combo("##motionDirection", ref direction, directions, directions.Length));
-        }
         changed |= Slider(Loc.T("动态快慢"), ref speed, 0.1f, 5f, "×%.1f", Loc.T("右键归零"), 1f);
-        if (m.Kind is GoboMotionKind.Sway or GoboMotionKind.Water)
-            changed |= Slider(Loc.T("动态幅度"), ref amount, 0f, 1f, "%.2f", Loc.T("摇曳：晃多大；水波：水纹多浓"));
         var (progress, error) = _service.MotionStatus(light);
         if (!_service.MotionAvailable) ImGui.TextDisabled(Loc.T("这里不放动画（只在游戏里放）"));
         else if (error is not null) WrappedColored(Yellow, error);
         else if (progress is { } p) ImGui.TextDisabled(Loc.F("正在做动画帧 {0}/{1}…", p.Done, p.Total));
-        motion = GoboMotion.Normalize(m with { Speed = speed, Amount = amount, Direction = direction });
+        motion = m with { Speed = speed };
         return changed;
     }
 
@@ -655,7 +1023,8 @@ public sealed class LightingWindow : Window
     {
         var changed = false;
         var mode = rgb is { Length: 3 } ? 1 : 0;
-        ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
+        var widest = MathF.Max(ImGui.CalcTextSize(Loc.T("色温")).X, ImGui.CalcTextSize(Loc.T("自选颜色")).X);
+        ImGui.SetNextItemWidth(MathF.Max(120 * ImGuiHelpers.GlobalScale, widest + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2));
         if (Discrete(ImGui.Combo(Loc.T("颜色##lightColor"), ref mode, [Loc.T("色温"), Loc.T("自选颜色")], 2)))
         {
             if (mode == 1 && rgb is not { Length: 3 })
@@ -822,7 +1191,7 @@ public sealed class LightingWindow : Window
             {
                 _service.Checkpoint();
                 var name = Loc.T(preset.Name);
-                Run(() => _service.AddLightAsync(preset, _actor()), Loc.F("已加上「{0}」，在下面逐盏调整里改参数", name));
+                Run(() => _service.AddLightAsync(preset, _actor()), Loc.F("已加上「{0}」，在下面改参数", name));
                 _openSelected = true;
             }
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T(preset.Description));
@@ -837,50 +1206,6 @@ public sealed class LightingWindow : Window
         Removed,
     }
 
-    /// <summary>灯名右边：恢复原样、删掉、独显（只亮这盏）、关掉 / 打开。</summary>
-    private LightAction DrawLightButtons(int i)
-    {
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var button = ImGui.GetFrameHeight() + 8 * ImGuiHelpers.GlobalScale;   // 图标按钮比行高略宽
-        ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - button * 4 - spacing * 3);
-        var action = LightAction.None;
-        using (ImRaii.Disabled(!_service.IsModified(i)))
-            if (ImGuiComponents.IconButton("##reset", FontAwesomeIcon.UndoAlt))
-            {
-                _service.Checkpoint();
-                _service.ResetLight(i);
-                action = LightAction.Changed;
-            }
-        Tip(Loc.T("这盏灯恢复原样（方案里的样子，或刚加进来时的样子）"));
-        ImGui.SameLine();
-        if (ImGuiComponents.IconButton("##remove", FontAwesomeIcon.Trash))
-        {
-            _service.Checkpoint();
-            _service.RemoveLight(i);
-            return LightAction.Removed;
-        }
-        Tip(Loc.T("删掉这盏灯（可以撤销）"));
-        ImGui.SameLine();
-        var solo = _service.Solo == i;
-        using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.7f }, solo))
-            if (ImGuiComponents.IconButton("##solo", FontAwesomeIcon.Crosshairs))
-            {
-                _service.Solo = solo ? null : i;
-                action = LightAction.Changed;
-            }
-        Tip(solo ? Loc.T("取消独显") : Loc.T("独显：只亮这一盏，看它单独的效果"));
-        ImGui.SameLine();
-        var muted = _service.Muted.Contains(i);
-        if (ImGuiComponents.IconButton("##mute", muted ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye))
-        {
-            _service.Checkpoint();
-            if (!_service.Muted.Remove(i)) _service.Muted.Add(i);
-            action = LightAction.Changed;
-        }
-        Tip(muted ? Loc.T("打开这盏灯") : Loc.T("关掉这盏灯（方案里保留，存方案时照常保存）"));
-        return action;
-    }
-
     private static bool Check(string label, bool value, Action<bool> set, string? tip = null)
     {
         var v = value;
@@ -893,38 +1218,6 @@ public sealed class LightingWindow : Window
     private static void Tip(string text)
     {
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(text);
-    }
-
-    private void DrawPhotoRig(float width)
-    {
-        var active = _service.Active?.Id == LightRigs.PhotoRigId;
-        var hasPhoto = _hasPhoto();
-        var colorsW = MathF.Min(width * 0.35f, 140 * ImGuiHelpers.GlobalScale);
-        using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.55f }, active))
-        using (ImRaii.Disabled(_busy || !hasPhoto))
-            if (ImGui.Button(Loc.T("照片同款") + "##rigPhoto", new Vector2(width - colorsW - ImGui.GetStyle().ItemSpacing.X, 0)))
-            {
-                _service.Checkpoint();
-                Run(ApplyPhotoAsync, Loc.F("已打上「{0}」", Loc.T("照片同款")));
-            }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-        {
-            var tip = Loc.T("按主窗口照片里人物脸上的明暗，估出主光从哪来、软硬、冷暖和光比，照着摆灯。\n"
-                            + "没有脸（没拍到头、背对、脸太小）时改看身上露出的皮肤；皮肤也少时按衣服的明暗强制估，只当个大概。色温只分得出冷暖。第一次点要算几秒");
-            ImGui.SetTooltip(!hasPhoto ? Loc.T("主窗口先识别一张照片") : active ? tip + "\n\n" + _service.Active!.Description : tip);
-        }
-        ImGui.SameLine();
-        using (ImRaii.Disabled(_busy || !hasPhoto || _service.Active is null))
-            if (ImGui.Button(Loc.T("照片配色") + "##rigColors", new Vector2(colorsW, 0)))
-            {
-                _service.Checkpoint();
-                Run(ApplyPhotoColorsAsync, Loc.T("已按照片换了灯的颜色"));
-            }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(!hasPhoto ? Loc.T("主窗口先识别一张照片")
-                             : Loc.T("灯的位置不动，只按照片换颜色：主光用照片主光的颜色，补光用照片里环境光的颜色，\n"
-                                     + "背后的灯用照片背景的颜色；照片背景不暗时再加一盏照向身后的背景光。先选一套方案"));
-        DrawPhotoSwatches();
     }
 
     /// <summary>照片里取到的颜色（主光、补光、背景），点过「照片同款」或「照片配色」后显示，看得出取到了什么颜色。</summary>
@@ -1024,22 +1317,13 @@ public sealed class LightingWindow : Window
         using (ImRaii.PushColor(ImGuiCol.Text, color)) ImGui.TextWrapped(text);
     }
 
-    /// <summary>下一个控件（宽 width）在这一行放得下就接在后面，放不下换行（窗口窄时不被裁掉）。</summary>
-    private static void SameLineIfFits(float width)
-    {
-        var right = ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + width;
-        if (right <= ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X) ImGui.SameLine();
-    }
-
-    private static float CheckboxWidth(string label)
-        => ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(label).X;
-
     private void SetStatus(string text, Vector4 color) => (_status, _statusColor) = (text, color);
 
     /// <summary>滑杆：开始拖的那一下记一步撤销；给了 reset 时右键恢复成它。</summary>
-    private bool Slider(string label, ref float value, float min, float max, string format, string? tip = null, float? reset = null)
+    private bool Slider(string label, ref float value, float min, float max, string format, string? tip = null, float? reset = null,
+                        float? width = null)
     {
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X * 2);
+        ImGui.SetNextItemWidth(width ?? ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(label, true).X - ImGui.GetStyle().ItemInnerSpacing.X * 2);
         var changed = ImGui.SliderFloat(label, ref value, min, max, format);
         if (ImGui.IsItemActivated()) _service.Checkpoint();
         if (reset is { } r && ImGui.IsItemClicked(ImGuiMouseButton.Right) && value != r)

@@ -66,15 +66,11 @@ public sealed class CustomGobos : IDisposable
     }
 
     /// <param name="readGame">读游戏贴图（后台线程调）：游戏里用 GameReader（Lumina），离线预览给自己的。</param>
-    /// <param name="readCaustics">读游戏的水面焦散动画（后台线程调，见 GoboAnimator.CausticsReader）；null 时动态遮罩片没有水波。</param>
-    public CustomGobos(Func<string, GoboImage> readGame, string? folder = null, Func<GoboImage[]>? readCaustics = null)
+    public CustomGobos(Func<string, GoboImage> readGame, string? folder = null)
     {
         _readGame = readGame;
-        ReadCaustics = readCaustics;
         Folder = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Posegraph", "Gobos");
     }
-
-    public Func<GoboImage[]>? ReadCaustics { get; }
 
     /// <summary>放自定义图片的文件夹（第一次用时建）。</summary>
     public string Folder { get; }
