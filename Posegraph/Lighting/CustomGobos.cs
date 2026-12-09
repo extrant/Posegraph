@@ -33,7 +33,7 @@ public sealed class CustomGobos : IDisposable
     private const long StaleMs = 120;           // 正在做的正式图这么久没人要就取消
     private const long StampCheckMs = 1000;     // 自定义图片的修改时间多久查一次
 
-    public static readonly string[] Extensions = [".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"];
+    public static readonly string[] Extensions = [".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff", ".gif"];   // GIF 静止时用第一帧，动态遮罩片能播放
 
     private readonly Func<string, GoboImage> _readGame;
     private readonly Dictionary<string, Source> _sources = new(StringComparer.OrdinalIgnoreCase);
@@ -66,11 +66,15 @@ public sealed class CustomGobos : IDisposable
     }
 
     /// <param name="readGame">读游戏贴图（后台线程调）：游戏里用 GameReader（Lumina），离线预览给自己的。</param>
-    public CustomGobos(Func<string, GoboImage> readGame, string? folder = null)
+    /// <param name="readCaustics">读游戏的水面焦散动画（后台线程调，见 GoboAnimator.CausticsReader）；null 时动态遮罩片没有水波。</param>
+    public CustomGobos(Func<string, GoboImage> readGame, string? folder = null, Func<GoboImage[]>? readCaustics = null)
     {
         _readGame = readGame;
+        ReadCaustics = readCaustics;
         Folder = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Posegraph", "Gobos");
     }
+
+    public Func<GoboImage[]>? ReadCaustics { get; }
 
     /// <summary>放自定义图片的文件夹（第一次用时建）。</summary>
     public string Folder { get; }
@@ -239,6 +243,9 @@ public sealed class CustomGobos : IDisposable
         entry.Texture = (nint)texture;
         return entry.Texture;
     }
+
+    /// <summary>主线程调：原图（没加工的，动态遮罩片做每一帧用）；还在读或用不了时为 null（原因在 error）。</summary>
+    public GoboImage? SourceOf(string gobo, out string? error) => SourceImage(gobo, out error);
 
     /// <summary>原图：自定义图片从文件读（文件改了重读，修改时间最多每秒查一次），游戏贴图从游戏数据读。</summary>
     private GoboImage? SourceImage(string gobo, out string? error)

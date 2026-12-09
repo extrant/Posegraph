@@ -153,13 +153,15 @@ public sealed class BlenderExport(IFramework framework, IClientState clientState
         var o = new JsonObject
         {
             ["name"] = Loc.T(name), ["group"] = group,
-            ["kind"] = s.Kind switch { LightKind.Spot => "spot", LightKind.Flat => "flat", _ => "point" },
+            ["kind"] = s.Kind switch { LightKind.Spot => "spot", LightKind.Flat => "flat", LightKind.Line => "line", _ => "point" },
             ["position"] = Vec(s.Position), ["rotation"] = Quat(s.Rotation), ["color"] = Vec(s.Color),
             ["range"] = Round(s.Range), ["spotAngle"] = Round(s.SpotAngle), ["softness"] = Round(s.Softness),
             ["shadows"] = s.Shadows, ["falloff"] = Round(s.Falloff), ["distance"] = Round(distance),
         };
         // 面光在 Blender 里换成矩形面光：边长大约罩住光斑的一半
         if (s.Kind == LightKind.Flat) o["size"] = Round(Math.Clamp(distance * MathF.Tan(s.SpotAngle * MathF.PI / 360f), 0.3f, 3f));
+        // 灯管：Blender 没有线光，换成细长的矩形面光，长边沿灯管（灯自身 X 轴）
+        if (s.Kind == LightKind.Line) o["length"] = Round(s.Length);
         return o;
     }
 

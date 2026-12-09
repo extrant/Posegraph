@@ -477,27 +477,68 @@ public sealed class LightingWindow : Window
             var aimYaw = l.AimYaw;
             var aimPitch = l.AimPitch;
             var gobo = l.Gobo;
-            var kind = (int)l.Kind - (int)LightKind.Point;
+            var kind = Math.Max(Array.IndexOf(KindOrder, l.Kind), 0);
+            var length = l.Length;
+            var roll = l.Roll;
+            var decay = (int)l.Decay;
+            var skewX = l.SkewX;
+            var skewY = l.SkewY;
+            var sceneShadows = l.SceneShadows;
+            var specular = l.Specular;
+            var motion = l.GoboMotion;
             var effect = (int)l.Effect;
             var speed = l.EffectSpeed;
             var amount = l.EffectAmount;
             var c = false;
             ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
-            c |= Discrete(ImGui.Combo(Loc.T("种类"), ref kind, [Loc.T("点光"), Loc.T("聚光"), Loc.T("面光")], 3));
-            ImGui.SameLine();
+            c |= Discrete(ImGui.Combo(Loc.T("种类"), ref kind, [Loc.T("点光"), Loc.T("聚光"), Loc.T("面光"), Loc.T("灯管")], KindOrder.Length));
+            Tip(Loc.T("点光：向四周发光；聚光：锥形光斑；面光：一块方形的平行光；\n灯管：一根发光的长管（LED 灯条、霓虹灯管），光沿着管子铺开，眼睛里是一道长条反光"));
+            SameLineIfFits(CheckboxWidth(Loc.T("投影")));
             c |= Discrete(ImGui.Checkbox(Loc.T("投影"), ref shadows));
+            Tip(Loc.T("这盏灯照出影子（吃性能；多人分组打光时只有离镜头最近的两组开）"));
+            if (shadows)
+            {
+                SameLineIfFits(CheckboxWidth(Loc.T("场景也挡光")));
+                c |= Discrete(ImGui.Checkbox(Loc.T("场景也挡光"), ref sceneShadows));
+                Tip(Loc.T("不只角色，墙、柱子、树这些场景物体也投出影子（实验）"));
+            }
+            SameLineIfFits(CheckboxWidth(Loc.T("高光")));
+            c |= Discrete(ImGui.Checkbox(Loc.T("高光"), ref specular));
+            Tip(Loc.T("照出高光（皮肤、眼睛、金属上的亮点）。补光、环境光关掉更干净，只提亮度不多出反光点"));
+            ImGui.SetNextItemWidth(160 * ImGuiHelpers.GlobalScale);
+            c |= Discrete(ImGui.Combo(Loc.T("衰减"), ref decay, [Loc.T("线性（远处也亮）"), Loc.T("平方（真实的灯）"), Loc.T("立方（很快变暗）")], 3));
+            Tip(Loc.T("离灯越远暗得多快。人身上的亮度不变，变的是前后的差别：\n线性：远处的背景、后排的人也照得到，像大窗户、天光；\n平方：真实的灯；\n立方：只照亮近处，背景很快沉下去，像烛火、台灯"));
             c |= Slider(Loc.T("方位"), ref az, -180f, 180f, "%.0f°", Loc.T("0 = 从镜头这边照，正值偏向脸转过去的一侧，±90 = 正侧面，±180 = 正后方"));
             c |= Slider(Loc.T("仰角"), ref el, -60f, 85f, "%.0f°", Loc.T("正值从上往下照，负值从下往上"));
             c |= Slider(Loc.T("距离"), ref dist, 0.2f, 8f, "%.2f m");
             c |= Slider(Loc.T("亮度"), ref power, 0f, 3f, "%.2f");
             c |= DrawLightColor(l.Id ?? i.ToString(), ref kelvin, ref rgb);
-            if (kind != 0)
+            var newKind = KindOrder[kind];
+            if (newKind == LightKind.Line)
+            {
+                c |= Slider(Loc.T("长度"), ref length, 0.1f, 4f, "%.2f m", Loc.T("灯管多长（按人族中原的身高，其他体型按比例）"));
+                c |= Slider(Loc.T("旋转"), ref roll, -90f, 90f, "%.0f°", Loc.T("灯管绕着对准脸的方向转：0 = 横着，±90 = 竖着。右键归零"), 0f);
+            }
+            if (newKind is LightKind.Spot or LightKind.Flat)
             {
                 c |= Slider(Loc.T("光斑角度"), ref angle, 5f, 120f, "%.0f°");
                 c |= Slider(Loc.T("边缘柔和"), ref soft, 0f, 60f, "%.0f°");
+            }
+            if (newKind == LightKind.Flat)
+            {
+                c |= Slider(Loc.T("旋转"), ref roll, -90f, 90f, "%.0f°", Loc.T("方形光斑绕着光轴转（遮罩片的图案跟着转）。右键归零"), 0f);
+                c |= Slider(Loc.T("斜切上下"), ref skewX, -80f, 80f, "%.0f°", Loc.T("灯面不动、光斜着射出去：光斑往上 / 下拉成斜的一条（窗户斜照进来的光）。右键归零"), 0f);
+                c |= Slider(Loc.T("斜切左右"), ref skewY, -80f, 80f, "%.0f°", Loc.T("同上，往左 / 右斜。右键归零"), 0f);
+            }
+            if (LightKinds.Aimed(newKind))
+            {
                 c |= Slider(Loc.T("灯头左右"), ref aimYaw, -90f, 90f, "%.0f°", Loc.T("灯头偏离「对准脸」的角度（3D 视图里拖菱形点也是改这个）。右键归零"), 0f);
                 c |= Slider(Loc.T("灯头上下"), ref aimPitch, -90f, 90f, "%.0f°", Loc.T("正值往上偏。右键归零"), 0f);
+            }
+            if (LightKinds.HasGobo(newKind))
+            {
                 c |= DrawGobo(i, l.GoboFx, ref gobo);
+                if (gobo is not null) c |= DrawGoboMotion(i, gobo, ref motion);
             }
             ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
             c |= Discrete(ImGui.Combo(Loc.T("动态"), ref effect, [Loc.T("无"), Loc.T("闪烁"), Loc.T("呼吸"), Loc.T("环绕"), Loc.T("变色")], 5));
@@ -513,9 +554,11 @@ public sealed class LightingWindow : Window
             {
                 _service.Lights[i] = l with
                 {
-                    Kind = (LightKind)(kind + (int)LightKind.Point), Azimuth = az, Elevation = el, Distance = dist, Kelvin = kelvin, Rgb = rgb,
+                    Kind = KindOrder[kind], Azimuth = az, Elevation = el, Distance = dist, Kelvin = kelvin, Rgb = rgb,
                     Power = power, SpotAngle = angle, Softness = soft, Shadows = shadows, AimYaw = aimYaw, AimPitch = aimPitch,
                     Effect = (LightEffect)effect, EffectSpeed = speed, EffectAmount = amount, Gobo = gobo,
+                    Length = length, Roll = roll, Decay = (LightDecay)decay, SkewX = skewX, SkewY = skewY,
+                    SceneShadows = sceneShadows, Specular = specular, GoboMotion = GoboMotion.Normalize(motion),
                 };
                 _service.SelectedLight = i;
                 changed = true;
@@ -537,6 +580,59 @@ public sealed class LightingWindow : Window
                 _saveName = "";
             }
     }
+
+    /// <summary>
+    /// 动态遮罩片：图案流动、摇曳、旋转、叠上水波，或播放自定义的 GIF。第一次选要在后台做一圈动画帧（几秒），做好之前灯上是静止的图案。
+    /// </summary>
+    private bool DrawGoboMotion(int light, string gobo, ref GoboMotion? motion)
+    {
+        var m = motion ?? new GoboMotion();
+        var changed = false;
+        List<(GoboMotionKind Kind, string Name)> kinds =
+        [
+            (GoboMotionKind.None, Loc.T("不动")), (GoboMotionKind.Drift, Loc.T("流动")), (GoboMotionKind.Sway, Loc.T("摇曳")),
+            (GoboMotionKind.Spin, Loc.T("旋转")), (GoboMotionKind.Water, Loc.T("水波")),
+        ];
+        if (CustomGobos.IsCustom(gobo) && GoboAnimator.IsGif(gobo)) kinds.Add((GoboMotionKind.Play, Loc.T("播放动图")));
+        var index = Math.Max(kinds.FindIndex(k => k.Kind == m.Kind), 0);
+        ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
+        if (Discrete(ImGui.Combo(Loc.T("图案动态"), ref index, [.. kinds.Select(k => k.Name)], kinds.Count)))
+        {
+            m = m with { Kind = kinds[index].Kind, Direction = 0 };
+            changed = true;
+        }
+        Tip(Loc.T("让投出来的图案动起来：\n流动：图案一直往一个方向走（片子自动平铺），雨幕、流云、数据流；\n摇曳：轻轻晃，风吹树影；\n旋转：绕光轴转圈，风扇影、舞台转盘灯；\n水波：叠上游戏水面的焦散，泳池、水族馆、水下的光；\n播放动图：自定义图片里的 GIF 一帧帧投出去（投影仪）\n第一次要在后台做几秒，做好之前是静止的"));
+        if (m.Kind == GoboMotionKind.None)
+        {
+            motion = null;
+            return changed;
+        }
+        var speed = m.Speed;
+        var amount = m.Amount;
+        var direction = m.Direction;
+        if (m.Kind is GoboMotionKind.Drift or GoboMotionKind.Spin)
+        {
+            SameLineIfFits(90 * ImGuiHelpers.GlobalScale);
+            ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
+            string[] directions = m.Kind == GoboMotionKind.Drift
+                ? [Loc.T("往右"), Loc.T("往左"), Loc.T("往上"), Loc.T("往下")]
+                : [Loc.T("正转"), Loc.T("反转")];
+            direction = Math.Clamp(direction, 0, directions.Length - 1);
+            changed |= Discrete(ImGui.Combo("##motionDirection", ref direction, directions, directions.Length));
+        }
+        changed |= Slider(Loc.T("动态快慢"), ref speed, 0.1f, 5f, "×%.1f", Loc.T("右键归零"), 1f);
+        if (m.Kind is GoboMotionKind.Sway or GoboMotionKind.Water)
+            changed |= Slider(Loc.T("动态幅度"), ref amount, 0f, 1f, "%.2f", Loc.T("摇曳：晃多大；水波：水纹多浓"));
+        var (progress, error) = _service.MotionStatus(light);
+        if (!_service.MotionAvailable) ImGui.TextDisabled(Loc.T("这里不放动画（只在游戏里放）"));
+        else if (error is not null) WrappedColored(Yellow, error);
+        else if (progress is { } p) ImGui.TextDisabled(Loc.F("正在做动画帧 {0}/{1}…", p.Done, p.Total));
+        motion = GoboMotion.Normalize(m with { Speed = speed, Amount = amount, Direction = direction });
+        return changed;
+    }
+
+    /// <summary>「种类」下拉框里灯的顺序。</summary>
+    private static readonly LightKind[] KindOrder = [LightKind.Point, LightKind.Spot, LightKind.Flat, LightKind.Line];
 
     /// <summary>「自选颜色」下面那排常用色（线性 RGB，同 LightSpec.Rgb）。</summary>
     private static readonly (string Name, float[] Rgb)[] ColorSwatches =
@@ -691,7 +787,7 @@ public sealed class LightingWindow : Window
                 : Loc.T("这里用不了遮罩片"));
         if (gobo is null) return changed;
         if (_service.GoboError(gobo, fx) is { } error)
-            ImGui.TextColored(Yellow, error);
+            WrappedColored(Yellow, error);
         return changed;
     }
 
@@ -717,6 +813,11 @@ public sealed class LightingWindow : Window
         if (!ImGui.BeginPopup("##addLight")) return;
         foreach (var preset in LightRigs.Presets)
         {
+            if (preset.Name == LightRigs.FirstFixture)
+            {
+                ImGui.Separator();
+                ImGui.TextDisabled(Loc.T("灯具"));
+            }
             if (ImGui.MenuItem(Loc.T(preset.Name)))
             {
                 _service.Checkpoint();
@@ -917,6 +1018,21 @@ public sealed class LightingWindow : Window
             finally { _busy = false; }
         });
     }
+
+    private static void WrappedColored(Vector4 color, string text)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, color)) ImGui.TextWrapped(text);
+    }
+
+    /// <summary>下一个控件（宽 width）在这一行放得下就接在后面，放不下换行（窗口窄时不被裁掉）。</summary>
+    private static void SameLineIfFits(float width)
+    {
+        var right = ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + width;
+        if (right <= ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X) ImGui.SameLine();
+    }
+
+    private static float CheckboxWidth(string label)
+        => ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize(label).X;
 
     private void SetStatus(string text, Vector4 color) => (_status, _statusColor) = (text, color);
 

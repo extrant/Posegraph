@@ -157,11 +157,17 @@ def import_scene(path: str, brightness: float):
             ld = bpy.data.lights.new(light["name"], "AREA")
             ld.shape = "RECTANGLE"
             ld.size = ld.size_y = max(0.3, light.get("size", 1.0))
+        elif kind == "line":
+            # Blender has no line light: a long thin rectangle along the tube (the light's own X axis), emitting both ways
+            ld = bpy.data.lights.new(light["name"], "AREA")
+            ld.shape = "RECTANGLE"
+            ld.size = max(0.05, light.get("length", 1.0))
+            ld.size_y = 0.03
         else:
             ld = bpy.data.lights.new(light["name"], "POINT")
             ld.shadow_soft_size = 0.1
         ld.color = (rgb / power)[:] if power > 0 else (1.0, 1.0, 1.0)
-        ld["posegraph_watts"] = power * WATTS_PER_UNIT * (AREA_FACTOR if kind == "flat" else 1.0)
+        ld["posegraph_watts"] = power * WATTS_PER_UNIT * (AREA_FACTOR if kind in ("flat", "line") else 1.0)
         ld.energy = ld["posegraph_watts"] * brightness
         ld.use_shadow = True
         if hasattr(ld, "use_custom_distance"):
@@ -169,7 +175,14 @@ def import_scene(path: str, brightness: float):
             ld.cutoff_distance = light["range"]
         obj = bpy.data.objects.new(f"{i + 1:02d} {light['name']}", ld)
         direction = rot(light["rotation"]) @ vec((0, 0, 1))   # game lights shine along their own +Z (game axes)
-        obj.matrix_world = Matrix.Translation(vec(light["position"])) @ look(direction, Vector((0, 0, 1))).to_4x4()
+        if kind == "line":
+            tube = (rot(light["rotation"]) @ vec((1, 0, 0))).normalized()
+            z = -direction.normalized()   # Blender area lights shine along their own -Z
+            y = z.cross(tube).normalized()
+            basis = Matrix((tube, y, z)).transposed()
+            obj.matrix_world = Matrix.Translation(vec(light["position"])) @ basis.to_4x4()
+        else:
+            obj.matrix_world = Matrix.Translation(vec(light["position"])) @ look(direction, Vector((0, 0, 1))).to_4x4()
         obj["posegraph_group"] = light.get("group", 0)
         coll.objects.link(obj)
 

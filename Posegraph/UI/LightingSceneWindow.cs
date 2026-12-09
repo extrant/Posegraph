@@ -61,13 +61,14 @@ public sealed class LightingSceneWindow : Window
     /// 两个窗口一起前置：点中其中一个，另一个也提到最上面，焦点留在点中的那个。
     /// 等松开鼠标再做——按下的那一帧就换焦点会打断正在拖的灯。灯光窗口先画，这里两个窗口的焦点都已更新。
     /// 有弹出框（打光范围之类的下拉框、右键菜单）开着时也先不做：换焦点会把刚打开的下拉框关掉。
+    /// 有控件还在用（Ctrl+左键 / 双击滑杆打开的输入框）时也等它结束：换焦点会让 ImGui 收掉输入框，变回滑杆。
     /// </summary>
     private void RaiseTogether()
     {
         Window? focused = IsFocused ? this : _lighting.IsFocused ? _lighting : null;
         if (focused is not null && focused != _lastFocused) _raise = focused;
         _lastFocused = focused;
-        if (_raise is not { } target || ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
+        if (_raise is not { } target || ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsAnyItemActive()) return;
         if (ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
         {
             _raise = null;   // 用户在弹出框里操作，不再补前置（关掉弹出框时焦点回到原窗口，不用再提）

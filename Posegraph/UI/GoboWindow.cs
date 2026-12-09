@@ -20,7 +20,7 @@ namespace Posegraph.UI;
 /// 右边两页：「片子」——片子的位置（灯和人之间）、宽高（米，可锁比例）、挪动、旋转、翻转、虚化、透光、平铺、片子外面挡不挡光；
 /// 「图层」——同 Photoshop 的图层面板：叠加图在上、主图在下，混合模式（Photoshop 那一整套，下拉里指着就预览）和不透明度，选中哪层就调哪层。
 /// 下面分页列缩略图：窗户、彩绘玻璃、光斑（挑好起了名的）、更多游戏贴图（扫出来的其余的）、自定义图片（文档\Posegraph\Gobos）。
-/// 点一下换选中的那一层（主图或叠加图），右键菜单直接选换哪层；悬停看大图。点光投不出图案，挑了自动换成聚光。
+/// 点一下换选中的那一层（主图或叠加图），右键菜单直接选换哪层；悬停看大图。点光、灯管投不出图案，挑了自动换成聚光。
 /// </summary>
 public sealed class GoboWindow : Window
 {
@@ -83,7 +83,7 @@ public sealed class GoboWindow : Window
         if (lights.Count == 0) return null;
         if (_service.SelectedLight is { } s && s < lights.Count) return s;
         for (var i = 0; i < lights.Count; i++)
-            if (lights[i].Kind != LightKind.Point) return i;
+            if (LightKinds.HasGobo(lights[i].Kind)) return i;
         return 0;
     }
 
@@ -186,10 +186,10 @@ public sealed class GoboWindow : Window
                     SetStatus(Loc.T("已去掉遮罩片"), Grey);
                 }
             }
-            if (light.Kind == LightKind.Point)
+            if (!LightKinds.HasGobo(light.Kind))
             {
                 ImGui.SameLine();
-                ImGui.TextColored(Yellow, Loc.T("点光投不出图案，挑了会换成聚光"));
+                ImGui.TextColored(Yellow, Loc.T("点光、灯管投不出图案，挑了会换成聚光"));
             }
         }
         if (_status.Length > 0) ImGui.TextColored(_statusColor, _status);
@@ -201,7 +201,12 @@ public sealed class GoboWindow : Window
         var lights = _service.Lights;
         var name = LightRigs.DisplayName(lights[i].Name);
         if (lights.Where((l, k) => k != i && LightRigs.DisplayName(l.Name) == name).Any()) name += $" #{i + 1}";
-        return lights[i].Kind == LightKind.Point ? name + Loc.T("（点光）") : name;
+        return lights[i].Kind switch
+        {
+            LightKind.Point => name + Loc.T("（点光）"),
+            LightKind.Line => name + Loc.T("（灯管）"),
+            _ => name,
+        };
     }
 
     // ---------------- 中间：预览 + 调整

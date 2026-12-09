@@ -145,6 +145,7 @@ public sealed class App
                                             () => FakeActors ?? []);
         Main.ToggleLighting = LightingWindow.Toggle;
         LightingWindow.GoboWindow = Gobos;
+        LightingScene = new LightingSceneWindow(Lighting, Config, pi, LightingWindow);
         Composition = new CompositionWindow(Config, pi, framework, clientState, textures, readback, gameGui, () => [535, 758], () => null,
                                     () => [new Posegraph.Backend.Segment([150, 120], [180, 400], "c"),
                                            new Posegraph.Backend.Segment([180, 400], [120, 700], "l"),
@@ -159,6 +160,7 @@ public sealed class App
 
     public Posegraph.Lighting.LightingService Lighting { get; }
     public LightingWindow LightingWindow { get; }
+    public LightingSceneWindow LightingScene { get; }
     public GoboWindow Gobos { get; }
 
     /// <summary>画 frames 帧，最后一帧按 windows 的矩形（并集，加 margin）裁切保存。</summary>

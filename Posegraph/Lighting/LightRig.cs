@@ -13,12 +13,18 @@ namespace Posegraph.Lighting;
 /// Effect：动态灯效（见 LightEffect），EffectSpeed 快慢倍数，EffectAmount 幅度 0～1。
 /// Id：这盏灯在当前这套里的编号（套用方案、加灯时给，见 LightingService），「恢复原样」按它找回这盏灯原来的样子。
 /// Gobo：遮罩片（游戏贴图路径或 custom:文件名，见 Gobos、CustomGobos；只有聚光、面光投图案），GoboFx：遮罩片（光路中间的片子）放哪、多大、怎么转、反色、叠加…（null 为没加工；见 GoboFx，调它不改灯本身）。
+/// Length：灯管长度（米，按人族中原的身高，同 Distance 一起缩放）；Roll：灯绕自身光轴转多少度（灯管横竖、面光的方框转向）；
+/// Decay：衰减曲线（换曲线时按灯到人的距离补亮度，人身上的亮度不变，变的是远近的差别）；
+/// SkewX / SkewY：面光斜切（度，光束相对灯面斜着射出去：上下 / 左右）；SceneShadows：投影时场景也挡光；Specular：照出高光。
+/// GoboMotion：动态遮罩片（流动、摇曳、旋转、水波、播放动图；null 为不动），见 GoboAnimator。
 /// </summary>
 public sealed record LightSpec(
     string Name, LightKind Kind, float Azimuth, float Elevation, float Distance, float Kelvin = 5500f, float Power = 1f,
     float SpotAngle = 45f, float Softness = 10f, bool Shadows = false, float Falloff = 1f, float[]? Rgb = null,
     float AimYaw = 0f, float AimPitch = 0f, LightEffect Effect = LightEffect.None, float EffectSpeed = 1f, float EffectAmount = 0.5f,
-    string? Id = null, string? Gobo = null, GoboFx? GoboFx = null);
+    string? Id = null, string? Gobo = null, GoboFx? GoboFx = null,
+    float Length = 1f, float Roll = 0f, LightDecay Decay = LightDecay.Quadratic, float SkewX = 0f, float SkewY = 0f,
+    bool SceneShadows = false, bool Specular = true, GoboMotion? GoboMotion = null);
 
 /// <summary>「添加灯」里的一种灯：名字、说明、摆法（方位、仰角这些同 LightSpec，相对脸和镜头）。</summary>
 public sealed record LightPreset(string Name, string Description, LightSpec Spec);
@@ -146,6 +152,12 @@ public static class LightRigs
             new("右轮廓光", LightKind.Spot, -140, 30, 1.8f, 5500, 1.2f, 40, 10),
             new("正面补光", LightKind.Flat, 0, 5, 2.5f, 5500, 0.2f, 60, 25),
         ]),
+        new("tubes", "霓虹灯管", "两侧各一根竖着的彩色灯管，脸上一边洋红一边青色的长条光，眼睛里两道竖线反光",
+        [
+            new("洋红灯管", LightKind.Line, 75, 0, 0.9f, Power: 0.8f, Rgb: [1f, 0.15f, 0.75f], Length: 1.4f, Roll: 90f),
+            new("青色灯管", LightKind.Line, -75, 0, 0.9f, Power: 0.8f, Rgb: [0.1f, 0.85f, 1f], Length: 1.4f, Roll: 90f),
+            new("正面弱光", LightKind.Point, 0, 10, 2.5f, 6500, 0.12f, Specular: false),
+        ]),
         new("candle", "烛光", "低处一盏近距离暖光，衰减快，远处一点暖色环境，火苗轻轻跳动",
         [
             new("烛光", LightKind.Point, 25, -15, 0.7f, 1900, 0.8f, Falloff: 2f, Effect: LightEffect.Flicker, EffectAmount: 0.3f),
@@ -183,7 +195,23 @@ public static class LightRigs
             new("环境光", LightKind.Point, 0, 0, 3.0f, 6500, 0.15f)),
         new("彩色点缀", "侧面一盏彩色点光（默认洋红，颜色可改成霓虹、魔法光）",
             new("彩色点缀", LightKind.Point, 90, 10, 1.2f, Power: 0.7f, Rgb: [1f, 0.15f, 0.75f])),
+        // 灯具（FirstFixture 起）：按真实器材的样子配好种类、软硬、衰减
+        new(FirstFixture, "一根横着的 LED 灯管：光沿着管子铺开，脸上一道长条高光，眼睛里一道横线反光（种类里改旋转可竖起来）",
+            new("灯管", LightKind.Line, 30, 20, 1.2f, 5600, 0.8f, Length: 1.2f)),
+        new("柔光箱", "一大块方形柔光：阴影边缘很软，皮肤干净，人像最常用的主光",
+            new("柔光箱", LightKind.Flat, 35, 25, 1.6f, 5600, 1.0f, 75, 35, Shadows: true)),
+        new("雷达罩", "正前上方一盏中等软硬的光：比柔光箱立体、比裸灯柔和，美妆、时尚照",
+            new("雷达罩", LightKind.Spot, 0, 35, 1.3f, 5600, 1.0f, 50, 18, Shadows: true)),
+        new("硬光聚光灯", "边缘很硬的一圈光斑和清楚的影子，舞台追光；配遮罩片投图案最清楚",
+            new("聚光灯", LightKind.Spot, 30, 40, 2.5f, 5200, 1.2f, 25, 2, Shadows: true)),
+        new("窗光", "斜上方一大片面光，衰减慢（后面的墙、旁边的人也照到），斜切成斜射进来的样子；配窗框遮罩片更像",
+            new("窗光", LightKind.Flat, 60, 35, 2.5f, 6000, 0.9f, 70, 15, Shadows: true, Decay: LightDecay.Linear, SkewX: 20f)),
+        new("实用灯", "画面里的台灯、灯笼：近处一盏暖光，衰减很快，只照亮身边",
+            new("实用灯", LightKind.Point, 60, 0, 0.8f, 2700, 0.7f, Decay: LightDecay.Cubic)),
     ];
+
+    /// <summary>「添加灯」菜单里灯具（柔光箱、灯管这些按器材配好的灯）从哪一个开始，菜单在它前面画分隔线。</summary>
+    public const string FirstFixture = "灯管";
 
     public const string PhotoRigId = "photo";
 
@@ -394,13 +422,17 @@ public static class LightRigs
             var position = subject.Center + dir * distance;
             // 范围大时灯拉远了：按平方衰减补回来，脸上的亮度和照脸时差不多
             var color = (l.Rgb is { Length: 3 } rgb ? new Vector3(rgb[0], rgb[1], rgb[2]) : KelvinToRgb(l.Kelvin + tweaks.Warmth))
-                        * (BaseBrightness * l.Power * tweaks.Brightness * gain * subject.DistanceScale * subject.DistanceScale);
+                        * (BaseBrightness * l.Power * tweaks.Brightness * gain * subject.DistanceScale * subject.DistanceScale
+                           * DecayGain(l.Decay, distance));
             // 光斑至少罩住要照的范围（照脸时几乎不影响，照全身时窄光会被放宽）。遮罩片是光路里按米摆的片子，光斑放宽不改图案在人身上的大小
             var angle = l.Kind == LightKind.Point ? l.SpotAngle
                 : MathF.Max(l.SpotAngle, 2 * MathF.Atan(subject.Reach * 1.1f / distance) * 180f / MathF.PI);
             var range = tight ? MathF.Max(distance + subject.Reach * 2f + 0.5f, 2.5f) : MathF.Max(distance * 2.5f + 2f, 5f);
+            if (l.Decay == LightDecay.Linear) range *= 2f;   // 线性衰减远处还亮：范围放大，免得在范围边上一刀切
             var rotation = LookRotation(Aim(subject.Center - position, l.AimYaw, l.AimPitch));
-            var gobo = l.Kind == LightKind.Point ? null : l.Gobo;
+            if (LightKinds.Aimed(l.Kind) && l.Roll != 0f)
+                rotation = Quaternion.Normalize(rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, l.Roll * MathF.PI / 180f));
+            var gobo = LightKinds.HasGobo(l.Kind) ? l.Gobo : null;
             var beam = 0f;
             if (gobo is not null)
             {
@@ -408,11 +440,20 @@ public static class LightRigs
                 var depth = MathF.Max(Vector3.Dot(subject.Center - position, Vector3.Transform(Vector3.UnitZ, rotation)), 0.2f * subject.Scale);
                 beam = depth * MathF.Tan(MathF.Min(angle, 170f) / 2 * MathF.PI / 180f);
             }
+            var length = l.Length * subject.Scale * tweaks.Distance * subject.DistanceScale;
             result.Add(new LightState(l.Kind, position, rotation, color, range, angle, l.Softness, l.Shadows, l.Falloff,
-                                      gobo, gobo is null ? null : l.GoboFx, beam));
+                                      gobo, gobo is null ? null : l.GoboFx, beam, length, l.Decay, new Vector2(l.SkewX, l.SkewY),
+                                      l.SceneShadows, l.Specular, gobo is null ? null : GoboMotion.Normalize(l.GoboMotion)));
         }
         return result;
     }
+
+    /// <summary>
+    /// 换衰减曲线时的亮度补偿：方案按平方衰减调的亮度，换成线性 / 立方后乘上 distance^(n-2)，人（离灯 distance 米）身上亮度不变。
+    /// 依据：游戏按「亮度 ÷ (FalloffFactor/51) 的 n 次方根」算灯的照射范围（反编译 GPose 调灯后调的范围函数），即衰减按 1/d^n。
+    /// </summary>
+    public static float DecayGain(LightDecay decay, float distance)
+        => MathF.Pow(MathF.Max(distance, 0.3f), LightKinds.Power(decay) - 2);
 
     /// <summary>补光：第一盏（主光）以外、在脸前半圈、不是背景光的灯。整体微调里的「补光」和自动调亮度扣场景光只动这些。</summary>
     public static bool IsFill(LightSpec l, int index)

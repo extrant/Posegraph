@@ -15,17 +15,42 @@ public enum LightKind : uint
     Point = LightShape.PointLight,   // 向四周发光
     Spot = LightShape.SpotLight,     // 沿自身 +Z 方向的锥形光
     Flat = LightShape.FlatLight,     // 沿自身 +Z 方向的平行四边形面光
+    Line = 5,                        // 灯管：沿自身 X 轴、长度 = 场景灯缩放 X 的线光（ClientStructs 没列，见 GameLights 说明）
+}
+
+/// <summary>距离衰减曲线（和游戏 Render.Light.FalloffType 的值一致）：线性衰减慢、平方是真实灯、立方很快变暗。</summary>
+public enum LightDecay : uint
+{
+    Linear = 0,
+    Quadratic = 1,
+    Cubic = 2,
+}
+
+public static class LightKinds
+{
+    /// <summary>能挂遮罩片（投图案）的灯：聚光、面光。</summary>
+    public static bool HasGobo(LightKind kind) => kind is LightKind.Spot or LightKind.Flat;
+
+    /// <summary>有朝向的灯（灯头对着哪、旋转有意义）：点光以外的都是。</summary>
+    public static bool Aimed(LightKind kind) => kind != LightKind.Point;
+
+    /// <summary>衰减的幂次（线性 1、平方 2、立方 3）。</summary>
+    public static int Power(LightDecay decay) => (int)decay + 1;
 }
 
 /// <summary>
 /// 一盏灯的世界状态。Color 是线性 RGB、不封顶：大小当亮度、比例当色相（游戏默认约 20）。
 /// Gobo：遮罩片（游戏贴图路径或 custom:文件名，见 Gobos、CustomGobos）；GoboFx：遮罩片的加工（null 为没加工）；
 /// GoboBeam：光锥在人那里的半宽（米，沿灯轴到人的距离 × tan(光斑半角)），遮罩片按米摆在光路里，做图要用。
+/// Length：灯管长度（米，只有灯管用）；Decay：衰减曲线；Skew：面光斜切（度，X 上下、Y 左右，只有面光用）；
+/// SceneShadows：投影时场景物体也挡光（不只角色）；Specular：照出高光（关掉只给亮度、皮肤眼睛上没有反光点）。
+/// GoboMotion：动态遮罩片（null 为不动），见 GoboAnimator。
 /// </summary>
 public sealed record LightState(
     LightKind Kind, Vector3 Position, Quaternion Rotation, Vector3 Color, float Range,
     float SpotAngle = 45f, float Softness = 0.5f, bool Shadows = false, float Falloff = 1f, string? Gobo = null, GoboFx? GoboFx = null,
-    float GoboBeam = 0f);
+    float GoboBeam = 0f, float Length = 0f, LightDecay Decay = LightDecay.Quadratic, Vector2 Skew = default,
+    bool SceneShadows = false, bool Specular = true, GoboMotion? GoboMotion = null);
 
 /// <summary>
 /// Posegraph 自己生成的游戏灯（除遮罩片外只用 FFXIVClientStructs 公开的结构和函数）。
@@ -39,6 +64,11 @@ public sealed record LightState(
 /// 以上是在国服 ffxiv_dx11.exe 里用 IDA 反编译确认的（LGB 灯的初始化、场景灯的 UpdateRender / 析构）。
 /// 自定义图片、加工过的图不走这条路：CustomGobos 做好游戏贴图，直接挂到渲染灯上；
 /// 特征码找不到（别的版本）时游戏自带的图也这样挂（用 Dalamud 从游戏数据读出来）。
+/// </para>
+/// <para>
+/// 灯管（形状 5）同样是反编译查到的：游戏带 linelighting.shpk；加载地图灯时只有形状 5 会把布局里的缩放拷到场景灯上；
+/// 算灯范围的函数对形状 5 把包围半径加上「缩放 X 的一半」（所以灯管沿自身 X 轴、总长 = 缩放 X）；阴影按点光那样用立方体阴影图。
+/// 面光斜切（渲染灯 +0x70）游戏按弧度用（直接 sinf），衰减曲线（+0x68）GPose 自己调灯时也会改。
 /// </para>
 /// </summary>
 public sealed unsafe class GameLights : IDisposable
@@ -56,6 +86,9 @@ public sealed unsafe class GameLights : IDisposable
     private readonly delegate* unmanaged<uint*, byte*, uint*> _classifyPath;
     private readonly CustomGobos? _custom;
     private readonly HashSet<nint> _waiting = [];   // 自己做的贴图还没好、等着挂上去的灯
+    private readonly GoboAnimator? _animator;
+    private readonly Dictionary<nint, (GoboRef Gobo, GoboMotion Motion)> _motions = [];   // 遮罩片在动的灯
+    private readonly long _start = Environment.TickCount64;
 
     /// <summary>
     /// sigs 为 null（离线预览）或特征码找不到时游戏自带的遮罩片也走自己做贴图那条路；custom 为 null 时只能用游戏自带的
@@ -64,6 +97,7 @@ public sealed unsafe class GameLights : IDisposable
     public GameLights(ISigScanner? sigs = null, CustomGobos? custom = null)
     {
         _custom = custom;
+        if (custom is not null) _animator = new GoboAnimator(custom, custom.ReadCaustics);
         if (sigs is null || !sigs.TryScanText(SetTextureSig, out var set) || !sigs.TryScanText(ClassifyPathSig, out var classify)) return;
         _setTexture = (delegate* unmanaged<SceneLight*, uint*, byte*, byte>)set;
         _classifyPath = (delegate* unmanaged<uint*, byte*, uint*>)classify;
@@ -94,11 +128,26 @@ public sealed unsafe class GameLights : IDisposable
             var light = (SceneLight*)handle;
             if ((*((byte*)light + TextureStateOffset) & 0xF) == StateLoading) light->UpdateRender();
         }
-        if (_waiting.Count == 0) return;
         foreach (var handle in _waiting.ToList())
             if (!_gobos.TryGetValue(handle, out var gobo) || Attach((SceneLight*)handle, gobo))
                 _waiting.Remove(handle);
+        if (_animator is null) return;
+        // 动态遮罩片：做好了就换上这一刻该放的那一帧（没做好时灯上是静止的那张）；拖滑条时不做新的
+        var seconds = (Environment.TickCount64 - _start) / 1000.0;
+        foreach (var (handle, (gobo, motion)) in _motions)
+            if (_animator.Texture(gobo, motion, seconds, make: !DraftGobos) is var frame && frame != 0)
+                Put((SceneLight*)handle, (KernelTexture*)frame);
+        _animator.Tick();
     }
+
+    /// <summary>动态遮罩片做到第几帧（界面显示「处理中」）；没在做为 null。</summary>
+    public (int Done, int Total)? MotionProgress(GoboRef gobo, GoboMotion motion) => _animator?.Progress(gobo, motion);
+
+    /// <summary>动态遮罩片为什么放不了；没问题为 null。</summary>
+    public string? MotionError(GoboRef gobo, GoboMotion motion) => _animator?.ErrorOf(gobo, motion);
+
+    /// <summary>这里能不能放动态遮罩片（离线预览不能）。</summary>
+    public bool MotionAvailable => _animator is not null;
 
     /// <summary>
     /// 自定义图片换过（文件夹里的图改了、点了刷新）：挂着自定义图片的灯先摘掉，下次 Apply 重新挂。
@@ -168,9 +217,7 @@ public sealed unsafe class GameLights : IDisposable
         var render = light->RenderLight;
         render->Transform = (Transform*)&light->Position;     // 渲染用的灯读场景对象自己的位置 / 朝向 / 缩放
         render->MaxRange = RenderLight.UnlimitedMaxRange;      // 和 GPose 自带的灯一样不按范围剔除
-        render->FalloffType = LightFalloffType.Quadratic;
-        render->FlatLightSkewAngleDegrees = Vector2.Zero;
-        render->CharacterShadowRange = 110f;
+        render->CharacterShadowRange = 110f;   // 游戏算范围时把这里当包围半径（灯管再加半长），给大一点不被剔掉
         render->ShadowPlaneNear = 0.01f;
         render->ShadowPlaneFar = 17f;
         Apply(light, state);
@@ -195,6 +242,7 @@ public sealed unsafe class GameLights : IDisposable
     {
         _gobos.Remove(handle);
         _waiting.Remove(handle);
+        _motions.Remove(handle);
         if (_lights.Remove(handle)) Free((SceneLight*)handle);
     }
 
@@ -204,9 +252,14 @@ public sealed unsafe class GameLights : IDisposable
         _lights.Clear();
         _gobos.Clear();
         _waiting.Clear();
+        _motions.Clear();
     }
 
-    public void Dispose() => DestroyAll();
+    public void Dispose()
+    {
+        DestroyAll();
+        _animator?.Dispose();
+    }
 
     /// <summary>
     /// 换遮罩片：和现在挂的一样就不动。自己做贴图的（自定义图片、加工过的、游戏函数找不到时）等贴图好了换上去（旧图先留着）；
@@ -218,7 +271,8 @@ public sealed unsafe class GameLights : IDisposable
         var key = (nint)light;
         var current = _gobos.GetValueOrDefault(key);
         if (current == gobo) return;
-        if (gobo is not null && _custom is not null && (gobo.Baked || !GoboSupported))
+        // 遮罩片在动的灯也自己挂（动画帧要换到渲染灯上，游戏按路径加载的会把它盖掉）
+        if (gobo is not null && _custom is not null && (gobo.Baked || !GoboSupported || _motions.ContainsKey(key)))
         {
             _gobos[key] = gobo;
             if (Attach(light, gobo)) _waiting.Remove(key);
@@ -274,18 +328,33 @@ public sealed unsafe class GameLights : IDisposable
     {
         light->Position = s.Position;
         light->Rotation = s.Rotation;
-        light->Scale = Vector3.One;
+        light->Scale = s.Kind == LightKind.Line ? new Vector3(MathF.Max(s.Length, 0.05f), 1f, 1f) : Vector3.One;
         var render = light->RenderLight;
         render->LightShape = (LightShape)s.Kind;
+        render->FalloffType = (LightFalloffType)s.Decay;
+        render->FlatLightSkewAngleDegrees = s.Kind == LightKind.Flat ? s.Skew * (MathF.PI / 180f) : Vector2.Zero;   // 名字叫度，游戏按弧度用
         render->Color = s.Color;
         render->Intensity = 1f;
         render->Range = s.Range;
         render->FalloffFactor = s.Falloff;
         render->SpotLightAngleDegrees = s.SpotAngle;
         render->AngularFalloffDegrees = s.Softness;
-        render->LightFlags = LightFlags.SpecularHighlights | (s.Shadows ? LightFlags.DynamicShadows | LightFlags.CharacterShadows : 0);
+        render->LightFlags = (s.Specular ? LightFlags.SpecularHighlights : 0)
+                             | (s.Shadows ? LightFlags.DynamicShadows | LightFlags.CharacterShadows : 0)
+                             | (s.Shadows && s.SceneShadows ? LightFlags.ObjectShadows : 0);
         light->IsVisible = true;
-        SetGobo(light, s.Kind == LightKind.Point || s.Gobo is null ? null : GoboRef.Of(s.Gobo, s.GoboFx, s.GoboBeam, s.SpotAngle, DraftGobos));
+        var gobo = !LightKinds.HasGobo(s.Kind) || s.Gobo is null ? null : GoboRef.Of(s.Gobo, s.GoboFx, s.GoboBeam, s.SpotAngle, DraftGobos);
+        var key = (nint)light;
+        if (gobo is not null && GoboMotion.Normalize(s.GoboMotion) is { } motion && _animator is not null)
+            _motions[key] = (gobo, motion);
+        else if (_motions.Remove(key) && _gobos.ContainsKey(key))
+        {
+            // 不动了：灯上还挂着动画的某一帧，摘掉重新挂静止的
+            ClearGobo(light);
+            _gobos.Remove(key);
+            _waiting.Remove(key);
+        }
+        SetGobo(light, gobo);
         light->UpdateTransforms(false);
         light->UpdateCulling();
         light->UpdateMaterials();

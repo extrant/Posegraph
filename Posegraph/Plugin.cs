@@ -100,7 +100,8 @@ public sealed class Plugin : IDalamudPlugin
         _main.ShowEditorTutorial = tutorial.Show;
         _main.ToggleLibrary = _library.Toggle;
         _lighting = new Lighting.LightingService(framework, clientState, applier, _config, gameGui, sigScanner,
-                                                 new Lighting.CustomGobos(Lighting.CustomGobos.GameReader(data)));
+                                                 new Lighting.CustomGobos(Lighting.CustomGobos.GameReader(data),
+                                                                          readCaustics: Lighting.GoboAnimator.CausticsReader(data)));
         _lighting.CurrentImage = () => _main.CurrentImageSha1 is { } sha ? (sha, _main.Library.ReadLighting(sha)) : null;
         _lighting.Others = () => [.. _main.Actors.Select(a => a.Index).Where(i => !_lighting.Excluded.Contains(i))];
         _lightingWindow = new LightingWindow(_lighting, _config, pi, () => _main.SelectedActor, () => clientState.IsGPosing,

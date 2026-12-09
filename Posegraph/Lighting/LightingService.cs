@@ -236,20 +236,34 @@ public sealed partial class LightingService : IDisposable
         return i < states.Count ? states[i] : null;
     }
 
+    /// <summary>
+    /// 第 i 盏灯的动态遮罩片现在怎样：做到第几帧（Progress）、为什么放不了（Error）。没动、做好了都为 null。
+    /// 按第一套灯算（多套时别的套光锥宽窄不同，各做各的）。
+    /// </summary>
+    public ((int Done, int Total)? Progress, string? Error) MotionStatus(int i)
+    {
+        if (GoboRefOf(i) is not { } gobo || GoboMotion.Normalize(Lights[i].GoboMotion) is not { } motion) return (null, null);
+        gobo = gobo.WithDraft(false);
+        return (_lights.MotionProgress(gobo, motion), _lights.MotionError(gobo, motion));
+    }
+
+    /// <summary>这里能不能放动态遮罩片（离线预览不能）。</summary>
+    public bool MotionAvailable => _lights.MotionAvailable;
+
     /// <summary>第 i 盏灯挂的遮罩片（和 GameLights 挂到灯上的是同一份：同样的光锥宽窄、草稿与否）。没挂为 null。</summary>
     public GoboRef? GoboRefOf(int i)
     {
-        if (i < 0 || i >= Lights.Count || Lights[i] is not { Gobo: { } gobo } light || light.Kind == LightKind.Point) return null;
+        if (i < 0 || i >= Lights.Count || Lights[i] is not { Gobo: { } gobo } light || !LightKinds.HasGobo(light.Kind)) return null;
         var state = StateOf(i);
         return GoboRef.Of(gobo, light.GoboFx, state?.GoboBeam ?? 0f, state?.SpotAngle ?? light.SpotAngle, GoboDragging);
     }
 
-    /// <summary>把第 i 盏灯（正在调的那一套）的遮罩片换成 gobo（null 去掉）。加工（大小、位置、叠加…）保留。点光投不出图案，换成聚光。返回是否改了种类。</summary>
+    /// <summary>把第 i 盏灯（正在调的那一套）的遮罩片换成 gobo（null 去掉）。加工（大小、位置、叠加…）保留。点光、灯管投不出图案，换成聚光。返回是否改了种类。</summary>
     public bool SetGobo(int i, string? gobo)
     {
         if (i < 0 || i >= Lights.Count) return false;
         var light = Lights[i];
-        var toSpot = gobo is not null && light.Kind == LightKind.Point;
+        var toSpot = gobo is not null && !LightKinds.HasGobo(light.Kind);
         Lights[i] = light with { Gobo = gobo, Kind = toSpot ? LightKind.Spot : light.Kind };
         Refresh();
         return toSpot;

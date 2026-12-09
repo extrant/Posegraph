@@ -52,6 +52,7 @@ public static class Gobos
         new("硬边圆斑", "光斑", "bg/ex4/04_uvs_u5/fld/u5f1/texture/u5f1_v1_lig01_i.tex"),              // 叹息海
         new("柔边方形", "光斑", "bg/ex4/05_zon_z5/rad/z5r1/texture/z5r1_a4_mask1_d.tex"),              // 灿烂神域阿格莱亚
         new("人影", "光斑", "bg/ex5/01_xkt_x6/dun/x6d6/texture/x6d6_a2_lsm01_i.tex"),                   // 玉韦亚瓦塔
+        new("水波焦散", "光斑", "common/graphics/texture/-caustics02.tex"),                            // 游戏水面焦散（可平铺，不是灯贴图：自己做贴图挂上去）
     ];
 
     public static readonly string[] Groups = ["窗户", "彩绘玻璃", "光斑"];

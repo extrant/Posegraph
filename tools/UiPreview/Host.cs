@@ -104,8 +104,17 @@ public sealed unsafe class Host : IDisposable
         if (window.Size is { } size) ImGui.SetNextWindowSize(size * Current.Scale, window.SizeCondition);
         if (window.SizeConstraints is { } c) ImGui.SetNextWindowSizeConstraints(c.MinimumSize * Current.Scale, c.MaximumSize * Current.Scale);
         if (window.BgAlpha is { } alpha) ImGui.SetNextWindowBgAlpha(alpha);
+        // 像 WindowSystem 一样处理 BringToFront（RequestFocus）和 IsFocused
+        var requestFocus = typeof(Window).GetField("<RequestFocus>k__BackingField", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (requestFocus?.GetValue(window) is true)
+        {
+            ImGui.SetNextWindowFocus();
+            requestFocus.SetValue(window, false);
+        }
         var open = true;
-        if (window.ShowCloseButton ? ImGui.Begin(window.WindowName, ref open, window.Flags) : ImGui.Begin(window.WindowName, window.Flags))
+        var visible = window.ShowCloseButton ? ImGui.Begin(window.WindowName, ref open, window.Flags) : ImGui.Begin(window.WindowName, window.Flags);
+        typeof(Window).GetProperty("IsFocused")!.SetValue(window, ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows));
+        if (visible)
             window.Draw();
         ImGui.End();
         window.PostDraw();

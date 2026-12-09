@@ -144,8 +144,11 @@ public sealed record GoboRef(string Gobo, GoboFx? Fx, bool Draft = false, float 
     public static float Quantize(float value, float fallback)
         => value > 1e-3f && float.IsFinite(value) ? MathF.Exp(MathF.Round(MathF.Log(value) / 0.01f) * 0.01f) : fallback;
 
-    /// <summary>要自己做贴图（自定义图片、加工过的）——不能直接让游戏按路径加载。</summary>
-    public bool Baked => Fx is not null || CustomGobos.IsCustom(Gobo);
+    /// <summary>
+    /// 要自己做贴图（自定义图片、加工过的、不在 bg / bgcommon 下的游戏贴图如 common/ 里的焦散）——不能直接让游戏按路径加载
+    /// （游戏加载场景灯贴图时按 bg 路径分类，别的目录的不认）。
+    /// </summary>
+    public bool Baked => Fx is not null || CustomGobos.IsCustom(Gobo) || !Gobo.StartsWith("bg", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>用到了自定义图片（文件夹里的图换了要重挂）。</summary>
     public bool UsesCustom => CustomGobos.IsCustom(Gobo) || CustomGobos.IsCustom(Fx?.Overlay);
@@ -180,8 +183,9 @@ public static class GoboBaker
 
     /// <param name="beam">光锥在人那里的半宽（米）。</param>
     /// <param name="tan">tan(光斑半角)：片子翻过时算透视用（灯到人的距离 = beam / tan）。</param>
+    /// <param name="cap">贴图边长最大多少（动态遮罩片一套几十帧，压到 AnimationSide 省内存和显存）。</param>
     public static GoboImage Bake(GoboImage image, GoboImage? overlay, GoboFx fx, float beam, float tan = 0f, bool draft = false,
-                                 CancellationToken token = default)
+                                 CancellationToken token = default, int cap = MaxSide)
     {
         beam = beam > 1e-3f ? beam : 1f;
         tan = tan > 1e-3f ? tan : GoboRef.TanOf(45f);
@@ -197,7 +201,7 @@ public static class GoboBaker
         // 片子在贴图上占多大（长边占贴图边长的比例）：小了就把贴图做大点，免得片子上的细节糊掉
         var share = size / (2 * cross);
         var wanted = fx.Tile || share >= 1 ? longSide : (int)(longSide / MathF.Max(share, 0.05f));
-        var side = draft ? DraftSide : Math.Clamp(wanted, MinSide, MaxSide);
+        var side = draft ? DraftSide : Math.Clamp(wanted, Math.Min(MinSide, cap), Math.Min(MaxSide, cap));
 
         var pixels = new float[side * side * 3];
         var aspect = fx.SlideAspect((float)image.Width / image.Height);

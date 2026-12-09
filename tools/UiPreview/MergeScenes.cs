@@ -106,9 +106,19 @@ public static class MergeScenes
         scenes["lighting"] = (app, path) =>
         {
             app.Gposing = true;
-            var rig = Posegraph.Lighting.LightRigs.Builtin[0];
+            // LIGHTING_RIG：套哪一套（默认第一套）；LIGHTING_LIGHT：展开第几盏
+            var rigId = Environment.GetEnvironmentVariable("LIGHTING_RIG");
+            var rig = Posegraph.Lighting.LightRigs.Builtin.FirstOrDefault(r => r.Id == rigId) ?? Posegraph.Lighting.LightRigs.Builtin[0];
+            var lights = rig.Lights.ToList();
+            if (Environment.GetEnvironmentVariable("LIGHTING_EXTRA") == "1")
+            {
+                // 新灯具：窗光（面光、斜切、线性衰减、流动的窗框遮罩片）
+                var window = Posegraph.Lighting.LightRigs.Presets.First(p => p.Name == "窗光").Spec;
+                lights.Insert(0, window with { Gobo = "bgcommon/hou/indoor/general/1152/texture/fun_b0_m1152_0b_i.tex",
+                                               GoboMotion = new Posegraph.Lighting.GoboMotion(Posegraph.Lighting.GoboMotionKind.Drift, 0.6f) });
+            }
             typeof(Posegraph.Lighting.LightingService).GetProperty("Active")!.SetValue(app.Lighting, rig);
-            typeof(Posegraph.Lighting.LightingService).GetProperty("Lights")!.SetValue(app.Lighting, rig.Lights.ToList());
+            typeof(Posegraph.Lighting.LightingService).GetProperty("Lights")!.SetValue(app.Lighting, lights);
             // 假的人和镜头：脸在 (0, 1.55, 0) 朝 +z，镜头在前方偏右
             var svc = typeof(Posegraph.Lighting.LightingService);
             var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
@@ -125,13 +135,56 @@ public static class MergeScenes
             svc.GetField("_body", flags)!.SetValue(app.Lighting, body);
             var cam = new Vector3(0.6f, 1.6f, 2.4f);
             svc.GetProperty("CameraPose")!.SetValue(app.Lighting, (Posegraph.CameraPose?)new Posegraph.CameraPose(cam, Vector3.Normalize(face - cam), Vector3.UnitY, 0.8f, 16 / 9f));
-            app.Lighting.SelectedLight = 0;
+            app.Lighting.SelectedLight = int.TryParse(Environment.GetEnvironmentVariable("LIGHTING_LIGHT"), out var open) ? open : 0;
+            typeof(Posegraph.UI.LightingWindow).GetField("_openSelected", flags)?.SetValue(app.LightingWindow, true);
             app.LightingWindow.IsOpen = true;
             app.LightingWindow.Position = new Vector2(40, 40);
-            app.LightingWindow.Size = new Vector2(540, 1000);
+            app.LightingWindow.Size = new Vector2(float.Parse(Environment.GetEnvironmentVariable("LIGHTING_W") ?? "540"), 1000);
             app.LightingWindow.SizeCondition = ImGuiCond.Always;
             void Draw() => Host.DrawWindow(app.LightingWindow);
             app.Shot(path, Draw, [app.LightingWindow.WindowName], frames: 4);
+            // LIGHTING_CTRLCLICK=1：沿一列逐行 Ctrl+左键，看滑杆能不能进入输入框、松手后还在不在
+            if (Environment.GetEnvironmentVariable("LIGHTING_CTRLCLICK") == "1")
+            {
+                var host = Host.Current;
+                var io = ImGui.GetIO();
+                var withScene = Environment.GetEnvironmentVariable("LIGHTING_SCENE") == "1";
+                app.LightingScene.IsOpen = withScene;
+                void DrawOpen()
+                {
+                    typeof(Posegraph.UI.LightingWindow).GetField("_openSelected", flags)?.SetValue(app.LightingWindow, true);
+                    Draw();
+                    if (withScene) Host.DrawWindow(app.LightingScene);
+                }
+                for (var k = 0; k < 4; k++) host.Frame(DrawOpen);
+                var x = float.Parse(Environment.GetEnvironmentVariable("LIGHTING_X") ?? "200");
+                for (var y = float.Parse(Environment.GetEnvironmentVariable("LIGHTING_Y0") ?? "60"); y < 1000; y += 14)
+                {
+                    if (withScene)
+                    {
+                        host.MousePos = new Vector2(40 + 540 + 4 + 100, 40 + 10);   // 3D 窗口标题栏
+                        host.MouseDown[0] = true; host.Frame(DrawOpen); host.MouseDown[0] = false; host.Frame(DrawOpen); host.Frame(DrawOpen);
+                    }
+                    host.MousePos = new Vector2(40 + x, 40 + y);
+                    host.Frame(DrawOpen);
+                    var hovered = ImGui.IsAnyItemHovered();
+                    io.AddKeyEvent(ImGuiKey.LeftCtrl, true);
+                    io.AddKeyEvent(ImGuiKey.ModCtrl, true);
+                    host.MouseDown[0] = true;
+                    host.Frame(DrawOpen);
+                    host.MouseDown[0] = false;
+                    host.Frame(DrawOpen);
+                    var first = io.WantTextInput;
+                    io.AddKeyEvent(ImGuiKey.LeftCtrl, false);
+                    io.AddKeyEvent(ImGuiKey.ModCtrl, false);
+                    for (var k = 0; k < 5; k++) host.Frame(DrawOpen);
+                    var later = io.WantTextInput;
+                    Console.WriteLine($"y={y,4} hovered={hovered,-5} input={first,-5} after5={later}");
+                    // 取消输入
+                    io.AddKeyEvent(ImGuiKey.Escape, true); host.Frame(DrawOpen); io.AddKeyEvent(ImGuiKey.Escape, false); host.Frame(DrawOpen);
+                }
+                host.MousePos = new Vector2(-1000, -1000);
+            }
             // 逐盏调整（折叠头默认收起）：单独开一个窗口画那一段
             var drawLights = typeof(Posegraph.UI.LightingWindow).GetMethod("DrawLights",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
@@ -139,9 +192,10 @@ public static class MergeScenes
             {
                 Posegraph.UI.PosegraphTheme.Push();
                 ImGui.SetNextWindowPos(new Vector2(40, 40), ImGuiCond.Always);
-                ImGui.SetNextWindowSize(new Vector2(460, 900), ImGuiCond.Always);
+                ImGui.SetNextWindowSize(new Vector2(float.Parse(Environment.GetEnvironmentVariable("LIGHTING_W") ?? "460"), 900), ImGuiCond.Always);
                 ImGui.Begin("lighting-detail");
                 ImGui.SetNextItemOpen(true);
+                typeof(Posegraph.UI.LightingWindow).GetField("_openSelected", flags)?.SetValue(app.LightingWindow, true);
                 drawLights.Invoke(app.LightingWindow, null);
                 ImGui.End();
                 Posegraph.UI.PosegraphTheme.Pop();
@@ -195,6 +249,7 @@ public static class MergeScenes
                 ImGui.SetNextWindowSize(new Vector2(460, 620), ImGuiCond.Always);
                 ImGui.Begin("lighting-color");
                 ImGui.SetNextItemOpen(true);
+                typeof(Posegraph.UI.LightingWindow).GetField("_openSelected", flags)?.SetValue(app.LightingWindow, true);
                 drawLights.Invoke(app.LightingWindow, null);
                 ImGui.End();
                 Posegraph.UI.PosegraphTheme.Pop();

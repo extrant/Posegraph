@@ -295,7 +295,14 @@ public sealed class LightingScene(LightingService service, Configuration config)
         var toFace = Vector3.Distance(s.Position, subject.Center);
         var line = color with { W = selected ? 0.9f : 0.45f };
 
-        if (s.Kind != LightKind.Point && config.LightShowCones)
+        if (s.Kind == LightKind.Line)
+        {
+            // 灯管：沿自身 X 轴的一根粗线，再画到脸的去向
+            var axis = Vector3.Transform(Vector3.UnitX, s.Rotation) * (s.Length / 2);
+            _view.Line(s.Position - axis, s.Position + axis, color with { W = 1 }, selected ? 5f : 3.5f);
+            if (config.LightShowCones) _view.DashedLine(s.Position, subject.Center, line with { W = line.W * 0.6f }, 1f, 8);
+        }
+        else if (s.Kind != LightKind.Point && config.LightShowCones)
         {
             var length = MathF.Min(toFace, 3f);
             var half = MathF.Min(s.SpotAngle / 2, 85f) * MathF.PI / 180f;
@@ -312,8 +319,9 @@ public sealed class LightingScene(LightingService service, Configuration config)
             }
             else
             {
-                // 面光：灯面画成一块方板，再画光的去向
-                var (u, v) = Scene3D.Basis(forward);
+                // 面光：灯面画成一块方板（跟着旋转），再画光的去向
+                var u = Vector3.Transform(Vector3.UnitX, s.Rotation);
+                var v = Vector3.Transform(Vector3.UnitY, s.Rotation);
                 var e = 0.15f;
                 Vector3[] q = [s.Position + (u + v) * e, s.Position + (u - v) * e, s.Position + (-u - v) * e, s.Position + (-u + v) * e];
                 for (var k = 0; k < 4; k++) _view.Line(q[k], q[(k + 1) % 4], line, 1.5f);
@@ -415,13 +423,13 @@ public sealed class LightingScene(LightingService service, Configuration config)
             if (!service.IsLit(i)) continue;
             var s = states[i];
             var spec = service.Lights[i];
-            var toLight = s.Position - point;
+            var toLight = (s.Kind == LightKind.Line ? Nearest(s, point) : s.Position) - point;
             var dist = toLight.Length();
             var l = toLight / dist;
             var lambert = Vector3.Dot(normal, l);
             if (lambert <= 0) continue;
             var att = 1f;
-            if (s.Kind != LightKind.Point)
+            if (s.Kind is LightKind.Spot or LightKind.Flat)
             {
                 var axis = Vector3.Transform(Vector3.UnitZ, s.Rotation);
                 var angle = MathF.Acos(Math.Clamp(Vector3.Dot(-l, axis), -1, 1)) * 180f / MathF.PI;
@@ -429,12 +437,22 @@ public sealed class LightingScene(LightingService service, Configuration config)
                 var soft = MathF.Max(s.Kind == LightKind.Spot ? s.Softness : 15f, 1f);
                 att = Math.Clamp((half + soft - angle) / soft, 0, 1);
             }
-            // 距离衰减：按方案里这盏灯的距离归一（方案距离处为 1），Falloff 越大衰减越快
+            // 距离衰减：按方案里这盏灯的距离归一（方案距离处为 1），按衰减曲线的幂次，Falloff 越大衰减越快；
+            // 换曲线时 Solve 给颜色乘的补偿（DecayGain）在这里除掉，免得算两遍
             var reference = spec.Distance * service.Subject!.Value.Scale * service.Tweaks.Distance;
-            var falloff = MathF.Pow(reference / MathF.Max(dist, 0.05f), 2 * s.Falloff);
+            var falloff = MathF.Pow(reference / MathF.Max(dist, 0.05f), LightKinds.Power(s.Decay) * s.Falloff)
+                          / LightRigs.DecayGain(s.Decay, reference);
             sum += s.Color / LightRigs.BaseBrightness * (lambert * att * falloff);
         }
         return sum;
+    }
+
+    /// <summary>灯管上离 point 最近的点（灯管沿自身 X 轴，总长 Length）。</summary>
+    private static Vector3 Nearest(LightState s, Vector3 point)
+    {
+        var axis = Vector3.Transform(Vector3.UnitX, s.Rotation);
+        var t = Math.Clamp(Vector3.Dot(point - s.Position, axis), -s.Length / 2, s.Length / 2);
+        return s.Position + axis * t;
     }
 
     private static float Luma(Vector3 c) => 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
