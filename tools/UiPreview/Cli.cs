@@ -164,7 +164,7 @@ public sealed class App
         Main.VideoPage = Video;
         // 和插件一样接上姿势编辑器（没在编辑）：3D 页顶部有「在游戏里编辑」「教程」
         Main.PoseEditor = new MainWindow.PoseEditorHooks(_ => Task.FromResult<string?>(null), () => { }, () => { }, () => false, () => { },
-                                                         () => null);
+                                                         () => null, () => { }, () => { }, () => (0, 0));
     }
 
     public CompositionWindow Composition { get; }

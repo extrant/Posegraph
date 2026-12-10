@@ -346,7 +346,8 @@ get a * after their name). Click a row to adjust that light below.
 
 **Buttons along the top**
 
-- **Undo / redo**: Ctrl+Z / Ctrl+Y; the lighting and 3D lighting windows share one history.
+- **Undo / redo**: the ↶ / ↷ buttons in the window; the lighting and 3D lighting windows share one history. Posegraph doesn't use
+  Ctrl+Z: Brio uses it too and would undo your camera.
 - **Re-place**: after the character moves or changes pose, click to re-read the face position and direction.
 - **Place lights on screen** (pointing hand): drag lights right in the game view. Drag a light to circle the face, Shift+drag to change its
   distance; click a light to select it and drag the selected light's diamond to aim it. The mouse wheel stays with the game.
@@ -408,7 +409,7 @@ so adjusting it never moves, turns or dims the light itself.
 
 ![Layers](images/en/tut-gobo-layers.png)
 
-- "Reset all" restores every slide and overlay setting; every change can be undone with Ctrl+Z.
+- "Reset all" restores every slide and overlay setting; every change can be undone with the undo button.
 - The gobo window only shows while the lighting window is open; while you drag a slider the light gets a small draft image, and the full one
   after you let go.
 
@@ -459,7 +460,7 @@ Fix what recognition got wrong (fingers especially) by hand; corrections are sav
 4. **Copy correction** copies the selected keyframe's change, which follows the original motion wherever you paste it; **Copy pose** copies how a bone group looks on the current frame
    (left hand, right hand, both hands, arms, head and neck, whole body) and pastes it as is - use this when you need the same hand gesture many times.
 5. **Paste to current frame**, or mark a range with "In" and "Out" and **Paste to range**: held across the range, fading out after the out point.
-6. On the track, click empty space to jump to that frame, drag a diamond to move it, right-click a diamond to copy or delete it; undo (Ctrl+Z) if you change your mind, redo (Ctrl+Y) if you undid too much.
+6. On the track, click empty space to jump to that frame, drag a diamond to move it, right-click a diamond to copy or delete it; undo if you change your mind, redo if you undid too much.
 
 Each change only rebuilds the affected frames (a few dozen frames take a second or two). The first correction after opening an older clip rebuilds the whole clip once to read the character's current bone lengths.
 Face bones and helper bones such as shoulders and elbows can't be kept (helper bones follow the main bones automatically).
@@ -497,10 +498,13 @@ first time (hold its button for 5 seconds to close it); open it again any time w
 **Control points**
 
 - **Blue** are hands and feet: drag one and the whole arm / leg follows (IK). **Green** are elbows and knees: which way they bend.
-  **White** are pelvis, waist, chest and head: waist / chest / head turn toward the mouse, the pelvis moves the whole body.
+  **White** are pelvis, waist, chest, neck and head: waist / chest / neck / head turn toward the mouse, the pelvis moves the whole body.
   **Purple** are shoulders and toes.
 - Selecting a hand shows its five finger points: drag a fingertip toward the palm to curl, outward to straighten. Selecting the head
-  shows the gaze point; drag it to change where the eyes look.
+  or neck shows the gaze point; drag it to change where the eyes look.
+- The **neck** point (below the back of the head) turns only the neck and the head follows; the **head** point turns neck and head
+  together. If this character has Brio's "Face control" on, the game turns head, neck and gaze toward the camera every frame and
+  your changes get turned back: switch it off in Brio first.
 - A dot turning yellow / red means the joint is beyond the usual range of game animations; tick "Keep within normal range" to limit it.
 
 **Controls**
@@ -510,9 +514,12 @@ first time (hold its button for 5 seconds to close it); open it again any time w
 - With a point selected press **G to move** or **R to rotate**, then move the mouse; left-click or Enter confirms, right-click or Esc
   cancels. You can type a number: centimeters for moving, degrees for rotating (e.g. R, Z, 9, 0 turns 90° around Z).
 - **P** pins the selected hand / foot (square marker; it stays put when the body moves; both feet are pinned by default), **M** mirrors
-  this side to the other, "Symmetric editing" moves both sides together. **Ctrl+Z / Ctrl+Y** undo / redo, **Esc** deselects.
+  this side to the other, "Symmetric editing" moves both sides together. **Esc** deselects.
+- The row at the top of the main window: **Done** (green), **Undo / Redo**, **Discard** (red), **Tutorial**. Undo / redo are buttons
+  only, not Ctrl+Z: Brio uses Ctrl+Z too and would undo your free camera.
 - Click **Done** when finished: the edits are saved into this image's correction (joint rotations, the whole-body position and the
-  gaze) and come back the next time you open it. **Cancel** discards all edits of this session.
+  gaze) and come back the next time you open it. **Discard** (click twice) throws away all edits of this session and puts the
+  character back.
 
 **Axis lock and direction guides**
 
@@ -553,7 +560,7 @@ Recommended use of "Place on body part": **first pose the hand roughly near the 
 "Place on body part"**. It only refines your pose, keeping your hand direction and elbow as much as possible with the elbow hanging
 naturally; it moves only that arm and never bends or turns the body. When the spot is out of reach, or only reachable by twisting the
 wrist / shoulder unnaturally, nothing moves and the status text at the bottom of the main window explains why (e.g. use the other hand, move the two closer, pose the
-hand roughly there first). Not happy? Ctrl+Z.
+hand roughly there first). Not happy? Click "Undo" at the top.
 
 While a hand rests on a surface, **P** pins it to the surface (diamond marker): on your own body the hand then follows when you turn
 the chest or bend over.

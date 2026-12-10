@@ -78,7 +78,7 @@ public sealed partial class MainWindow : Window, IDisposable
 
     /// <summary>姿势编辑器（实验，只有 Debug 版接上）：开始 / 完成 / 取消 / 是否在编辑 / 提示。</summary>
     public sealed record PoseEditorHooks(Func<int?, Task<string?>> Start, Action Finish, Action Cancel, Func<bool> Active, Action DrawPanel,
-                                         Func<Dictionary<string, float[]>?> Gaze);
+                                         Func<Dictionary<string, float[]>?> Gaze, Action Undo, Action Redo, Func<(int Undo, int Redo)> History);
 
     public PoseEditorHooks? PoseEditor { get; set; }
 
@@ -1155,7 +1155,6 @@ public sealed partial class MainWindow : Window, IDisposable
 
         PollBrioEdits();
         DrawNavAndPage();
-        if (_page == Page.Recognize) HandleParamsShortcuts();   // 视频页有自己的 Ctrl+Z
         TrackParamsHistory();
         _fileDialog.Draw();
     }
@@ -1259,23 +1258,54 @@ public sealed partial class MainWindow : Window, IDisposable
             ImGui.Separator();
             return;
         }
-        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Check, Loc.T("完成")))
-        {
-            // 完成就直接存进这张图的修正（朝向、整个人的位置、视线），不用再点提示条
-            editor.Finish();
-            _editorEdited = true;
-            _ = Run(SaveEditorEditsAsync);
-        }
+        // 顶栏：完成（绿）｜撤销 重做｜放弃修改（红，点两次）｜教程。撤销只有按钮：Ctrl+Z 留给 Brio（它选中镜头时也用 Ctrl+Z 撤销）
+        using (ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.16f, 0.45f, 0.24f, 1f)))
+        using (ImRaii.PushColor(ImGuiCol.ButtonHovered, new Vector4(0.2f, 0.56f, 0.3f, 1f)))
+        using (ImRaii.PushColor(ImGuiCol.ButtonActive, new Vector4(0.13f, 0.38f, 0.2f, 1f)))
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Check, Loc.T("完成")))
+            {
+                // 完成就直接存进这张图的修正（朝向、整个人的位置、视线），不用再点提示条
+                _discardArmed = DateTime.MinValue;
+                editor.Finish();
+                _editorEdited = true;
+                _ = Run(SaveEditorEditsAsync);
+            }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("保存这次编辑（存进这张图的修正）并退出编辑"));
+        var (undo, redo) = editor.History();
+        ImGui.SameLine(0, 12f * ImGuiHelpers.GlobalScale);
+        using (ImRaii.Disabled(undo == 0))
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Undo, Loc.T("撤销"))) editor.Undo();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(undo == 0 ? Loc.T("还没有能撤销的操作") : Loc.F("撤销上一步（还能撤销 {0} 步）", undo));
         ImGui.SameLine();
-        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Undo, Loc.T("取消")))
-            editor.Cancel();
-        ImGui.SameLine();
+        using (ImRaii.Disabled(redo == 0))
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Redo, Loc.T("重做"))) editor.Redo();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(redo == 0 ? Loc.T("没有能重做的操作") : Loc.F("重做撤销掉的一步（还能重做 {0} 步）", redo));
+        ImGui.SameLine(0, 12f * ImGuiHelpers.GlobalScale);
+        // 放弃：点第一下变成「再点一次确认」，3 秒内再点才真的放弃（免得误点丢掉整次编辑）
+        var armed = DateTime.UtcNow - _discardArmed < TimeSpan.FromSeconds(3);
+        using (ImRaii.PushColor(ImGuiCol.Button, armed ? new Vector4(0.75f, 0.16f, 0.16f, 1f) : new Vector4(0.5f, 0.14f, 0.14f, 1f)))
+        using (ImRaii.PushColor(ImGuiCol.ButtonHovered, new Vector4(0.68f, 0.2f, 0.2f, 1f)))
+        using (ImRaii.PushColor(ImGuiCol.ButtonActive, new Vector4(0.42f, 0.11f, 0.11f, 1f)))
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Times, armed ? Loc.T("再点一次确认放弃") : Loc.T("放弃修改")))
+            {
+                if (armed)
+                {
+                    _discardArmed = DateTime.MinValue;
+                    editor.Cancel();
+                }
+                else _discardArmed = DateTime.UtcNow;
+            }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("丢掉这次编辑的所有改动，角色回到进入编辑前的姿势，并退出编辑（点两次）"));
+        ImGui.SameLine(0, 12f * ImGuiHelpers.GlobalScale);
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.BookOpen, Loc.T("教程"))) ShowEditorTutorial?.Invoke(false);
         editor.DrawPanel();
         ImGui.Separator();
     }
 
     private volatile bool _poseEditorStarting;
+    private DateTime _discardArmed = DateTime.MinValue;
     private volatile bool _openEditorTutorial;
 
     private void Tab(int index, string label, Action draw, float footer)

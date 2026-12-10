@@ -118,7 +118,6 @@ public sealed class LightingOverlay(LightingService service, Configuration confi
         var hovered = _drag is null && !otherWindow ? nearest : null;
 
         HandleInput(subject, states, hovered, mouse, io);
-        HandleShortcuts(io);
 
         var dl = ImGui.GetWindowDrawList();
         DrawOthers(dl, others, hovered);
@@ -188,18 +187,6 @@ public sealed class LightingOverlay(LightingService service, Configuration confi
             if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) _drag = null;
             return;
         }
-    }
-
-    /// <summary>叠加层有焦点（刚在画面上拖过灯）时 Ctrl+Z 撤销、Ctrl+Y / Ctrl+Shift+Z 重做，和灯光窗口一样。</summary>
-    private void HandleShortcuts(ImGuiIOPtr io)
-    {
-        if (!io.KeyCtrl || io.WantTextInput || _drag is not null || !ImGui.IsWindowFocused()) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.Z, false))
-        {
-            if (io.KeyShift) service.Redo();
-            else service.Undo();
-        }
-        if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) service.Redo();
     }
 
     /// <summary>拖动开始时手柄在屏幕上的位置（灯点或对准点）。</summary>

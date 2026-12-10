@@ -773,7 +773,7 @@ public sealed class GoboWindow : Window
                 fx = GoboFx.Default;
                 changed = true;
             }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(Loc.T("片子和叠加图的调整全部回到默认（叠加图也去掉）；Ctrl+Z 能撤销"));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(Loc.T("片子和叠加图的调整全部回到默认（叠加图也去掉）；能撤销"));
         if (_service.GoboError(light.Gobo!, light.GoboFx) is { } error) UiText.Wrapped(error, Yellow, ImGui.GetContentRegionAvail().X);
         if (changed)
         {

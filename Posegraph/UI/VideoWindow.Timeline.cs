@@ -234,12 +234,11 @@ public sealed partial class VideoWindow
         ImGui.SameLine();
         using (ImRaii.Disabled(_undo.Count == 0 || _editBusy))
             if (ImGuiComponents.IconButton("##editUndo", FontAwesomeIcon.Undo)) Undo();
-        Tip(Loc.T("撤销上一次修正（Ctrl+Z）"));
+        Tip(Loc.T("撤销上一次修正"));
         ImGui.SameLine();
         using (ImRaii.Disabled(_redo.Count == 0 || _editBusy))
             if (ImGuiComponents.IconButton("##editRedo", FontAwesomeIcon.Redo)) Redo();
-        Tip(Loc.T("重做（Ctrl+Y）"));
-        HandleEditShortcuts();
+        Tip(Loc.T("重做"));
 
         using (ImRaii.Disabled(_clipboard is null))
         {
@@ -387,19 +386,6 @@ public sealed partial class VideoWindow
         if (_redo.Count == 0 || _editBusy) return;
         var edits = _redo.Pop();
         _ = Task.Run(() => CommitAsync(edits, Loc.T("已重做"), null, EditHistory.Redo));
-    }
-
-    /// <summary>视频窗口有焦点（不在输入框里打字）时 Ctrl+Z 撤销修正、Ctrl+Y / Ctrl+Shift+Z 重做。</summary>
-    private void HandleEditShortcuts()
-    {
-        var io = ImGui.GetIO();
-        if (!io.KeyCtrl || io.WantTextInput || !ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.Z, false))
-        {
-            if (io.KeyShift) Redo();
-            else Undo();
-        }
-        if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
     }
 
     /// <summary>

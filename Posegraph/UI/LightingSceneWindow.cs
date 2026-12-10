@@ -11,7 +11,7 @@ namespace Posegraph.UI;
 /// <summary>
 /// 3D 布光窗口：竖着贴在灯光窗口右边，高度跟灯光窗口一样，宽度可以拖；在灯光窗口里点「3D 布光」展开 / 收起，
 /// 灯光窗口关着时不显示。里面是视角按钮、专业选项、3D 视图（拖灯、拖对准点，见 LightingScene）和每盏灯一个按钮（后面是添加灯）。
-/// 撤销 / 重做和灯光窗口共用一份记录（Ctrl+Z / Ctrl+Y）。
+/// 撤销 / 重做和灯光窗口共用一份记录。
 /// </summary>
 public sealed class LightingSceneWindow : Window
 {
@@ -95,7 +95,6 @@ public sealed class LightingSceneWindow : Window
 
     public override void Draw()
     {
-        _lighting.HandleShortcuts();
         var subject = _service.Subject;
         _lighting.DrawUndoRedo();
         ImGui.SameLine();

@@ -5,6 +5,28 @@
   },
   "entries": [
     {
+      "version": "0.9.3",
+      "date": "2026-12-10",
+      "title": {
+        "zh": "撤销改成按钮（不再和 Brio 抢 Ctrl+Z），编辑器加「颈」",
+        "en": "Undo is buttons only (no more Ctrl+Z clash with Brio); neck point in the editor"
+      },
+      "items": {
+        "zh": [
+          "Posegraph 不再用 Ctrl+Z / Ctrl+Y：Brio 也用 Ctrl+Z 撤销，选中自由镜头时按一下镜头就跳回去了。撤销、重做都改成点按钮（编辑器、调整、灯光、遮罩、视频时间轴）",
+          "「在游戏里编辑」顶上一排改成：完成（绿）｜撤销 重做（显示还能撤几步）｜放弃修改（红，连点两次才放弃）｜教程",
+          "新增「颈」控制点（后脑下方）：只转脖子，头跟着走；「头」还是脖子和头一起转",
+          "选中头、颈、视线时提示：Brio 里开着「面部控制」的角色，头、颈、视线会被游戏每帧转回去，先在 Brio 里关掉"
+        ],
+        "en": [
+          "Posegraph no longer uses Ctrl+Z / Ctrl+Y: Brio uses Ctrl+Z for its own undo, and with the free camera selected one press threw your camera back. Undo / redo are buttons now (editor, tuning, lighting, masks, video timeline)",
+          "The \"Edit in game\" top row is now: Done (green) | Undo, Redo (shows how many steps are left) | Discard (red, click twice) | Tutorial",
+          "New \"Neck\" control point (below the back of the head): turns only the neck and the head follows; \"Head\" still turns neck and head together",
+          "Selecting head, neck or gaze shows a hint: if Brio's \"Face control\" is on for the character, the game turns head, neck and gaze back every frame, so switch it off in Brio first"
+        ]
+      }
+    },
+    {
       "version": "0.9.2",
       "date": "2026-12-10",
       "title": {

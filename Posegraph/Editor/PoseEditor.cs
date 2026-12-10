@@ -428,7 +428,13 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
 
     // ------------------------------------------------------------------ 界面上的离散操作（排到主线程执行）
 
-    private void Undo() => _actions.Enqueue(_ =>
+    /// <summary>还能撤销 / 重做几步（主窗口顶栏的按钮用）。</summary>
+    public (int Undo, int Redo) History
+    {
+        get { lock (_gate) return (_undo.Count, _redo.Count); }
+    }
+
+    public void Undo() => _actions.Enqueue(_ =>
     {
         lock (_gate)
         {
@@ -440,7 +446,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         }
     });
 
-    private void Redo() => _actions.Enqueue(_ =>
+    public void Redo() => _actions.Enqueue(_ =>
     {
         lock (_gate)
         {

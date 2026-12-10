@@ -48,14 +48,14 @@ public sealed class EditorTutorialWindow : Window
         new(Loc.T("开始编辑"),
             [
                 Loc.T("进 GPose，在主窗口 3D 页点「在游戏里编辑」，角色身上会出现一组圆点（控制点）。"),
-                Loc.T("蓝色是手和脚（拖它整条胳膊 / 腿跟着走），绿色是肘和膝（调弯的朝向），白色是骨盆、腰、胸、头，紫色是肩和脚尖。"),
+                Loc.T("蓝色是手和脚（拖它整条胳膊 / 腿跟着走），绿色是肘和膝（调弯的朝向），白色是骨盆、腰、胸、颈、头，紫色是肩和脚尖。"),
                 Loc.T("点变黄 / 变红表示关节超出了游戏动画常见的范围；勾上「限制在正常范围内」会直接限住。"),
-                Loc.T("改完点「完成」，改动会存进这张图的修正；点「取消」放弃这次的全部改动。"),
+                Loc.T("改完点「完成」，改动会存进这张图的修正；点「放弃修改」（连点两次）丢掉这次的全部改动。"),
             ], DrawNodes),
         new(Loc.T("选中和直接拖"),
             [
-                Loc.T("单击圆点选中它（外面多一圈橙色）。按住直接拖就是自由模式：手脚用 IK 跟着鼠标，肘膝调朝向，腰胸头转向鼠标，骨盆平移整个人。"),
-                Loc.T("选中手时会显示五根手指的点：指尖往掌心拖是握拳，往外拖是伸直。选中头时会显示视线点。"),
+                Loc.T("单击圆点选中它（外面多一圈橙色）。按住直接拖就是自由模式：手脚用 IK 跟着鼠标，肘膝调朝向，腰胸颈头转向鼠标，骨盆平移整个人。"),
+                Loc.T("选中手时会显示五根手指的点：指尖往掌心拖是握拳，往外拖是伸直。选中头或颈时会显示视线点。颈只转脖子，头会同时转脖子和头；Brio 里开着「面部控制」时头、颈、视线会被转回去，先关掉。"),
                 Loc.T("拖动时按住 Shift 微调（鼠标只走 1/10），右键取消这一下。"),
             ], DrawDrag),
         new(Loc.T("G 移动、R 旋转"),
@@ -80,14 +80,14 @@ public sealed class EditorTutorialWindow : Window
             [
                 Loc.T("P 钉住选中的手 / 脚（方框标记）：之后动身体它不动。双脚默认钉住，弯腰、蹲下时脚不会离地。"),
                 Loc.T("M 把选中这一侧（胳膊或腿）镜像到另一侧；勾「对称编辑」时两边一起动。"),
-                Loc.T("Ctrl+Z 撤销，Ctrl+Y 重做；Esc 取消选中。"),
+                Loc.T("撤销、重做用主窗口顶上的按钮（不用 Ctrl+Z：Brio 也用它撤销，会把镜头一起撤掉）；Esc 取消选中。"),
             ], DrawPins),
         new(Loc.T("手部吸附和「贴到部位」（实验）"),
             [
                 Loc.T("勾上「手部吸附」后，拖手靠近身体（自己的或 GPose 里别人的），手掌会贴上去、手指顺着表面弯，绿色小圈是贴着的地方。拖动时按住 Alt 临时反转。"),
                 Loc.T("「贴到部位…」是实验功能（按钮旁有黄色感叹号）：选中一只手，点它，再点身上想摸的地方，手会自己贴过去。"),
                 Loc.T("推荐的用法：先把手大致摆到那附近、掌心朝着那里，再点「贴到部位」。它只做小修正，尽量保持你摆的姿势；够不着或要拧着才够得着时不会动，状态栏会说明原因（比如换另一只手）。"),
-                Loc.T("不满意就 Ctrl+Z 撤销。"),
+                Loc.T("不满意就点顶上的「撤销」。"),
             ], DrawSnap),
     ];
 
@@ -264,7 +264,7 @@ public sealed class EditorTutorialWindow : Window
         };
 
         private static readonly string[] Nodes =
-            ["pelvis", "waist", "chest", "head", "shoulder_r", "shoulder_l", "elbow_r", "elbow_l", "hand_r", "hand_l", "knee_r", "knee_l", "foot_r", "foot_l", "toe_r", "toe_l"];
+            ["pelvis", "waist", "chest", "neck", "head", "shoulder_r", "shoulder_l", "elbow_r", "elbow_l", "hand_r", "hand_l", "knee_r", "knee_l", "foot_r", "foot_l", "toe_r", "toe_l"];
 
         public void Draw(ImDrawListPtr dl, Vector2 center, float unit, float scale, float alpha = 1f, string? selected = null)
         {
@@ -360,7 +360,7 @@ public sealed class EditorTutorialWindow : Window
         foreach (var (color, text) in new[]
                  {
                      (LimbColor, Loc.T("手、脚：拖它整条胳膊 / 腿跟着走（IK）")), (PoleColor, Loc.T("肘、膝：调弯曲的朝向")),
-                     (AimColor, Loc.T("骨盆、腰、胸、头：转向 / 平移")), (SideColor, Loc.T("肩、脚尖")),
+                     (AimColor, Loc.T("骨盆、腰、胸、颈、头：转向 / 平移")), (SideColor, Loc.T("肩、脚尖")),
                      (new Vector4(1f, 0.85f, 0.2f, 1f), Loc.T("黄 / 红：超出常见范围")),
                  })
         {
@@ -544,7 +544,7 @@ public sealed class EditorTutorialWindow : Window
         }
         var x = o.X + size.X * 0.5f;
         var y = o.Y + 24 * scale;
-        foreach (var (key, text) in new[] { ("P", Loc.T("钉住 / 取消钉住")), ("M", Loc.T("镜像到另一侧")), ("Ctrl+Z", Loc.T("撤销")), ("Ctrl+Y", Loc.T("重做")), ("Esc", Loc.T("取消选中")) })
+        foreach (var (key, text) in new[] { ("P", Loc.T("钉住 / 取消钉住")), ("M", Loc.T("镜像到另一侧")), ("Esc", Loc.T("取消选中")) })
         {
             KeyCap(dl, new Vector2(x, y), key, scale);
             dl.AddText(new Vector2(x + 76 * scale, y + 5 * scale), U32(Vector4.One with { W = 0.9f }), text);

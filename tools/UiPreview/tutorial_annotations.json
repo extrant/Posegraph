@@ -87,12 +87,12 @@
     {"at": [60, 130], "zh": "或粘贴剪切板里的图", "en": "Or paste from the clipboard"}
   ],
   "tut-editor": [
-    {"box": [22, 166, 200, 188], "zh": "完成：改动存进这张图的修正；取消：放弃这次的全部改动；教程：随时再看", "en": "Done: edits go into this image's corrections; Cancel: discard this session's edits; Tutorial: open it any time", "box_en": [22, 166, 238, 188]},
-    {"box": [22, 194, 92, 210], "zh": "状态：选中了谁、手贴不上时的原因", "en": "Status: what is selected, why a hand could not be placed", "box_en": [22, 194, 140, 210]},
-    {"box": [22, 210, 470, 232], "zh": "对称编辑、限制在正常范围内、一直显示手指", "en": "Symmetric editing, keep within normal range, always show fingers"},
-    {"box": [22, 242, 286, 265], "zh": "手部吸附：拖手靠近身体时手掌贴上去；贴合度从松到压紧", "en": "Hand snapping: the palm settles on a body you drag the hand near; fit goes from loose to pressed in", "box_en": [22, 242, 290, 265]},
-    {"at": [348, 253], "zh": "贴到部位：实验功能（黄色感叹号）", "en": "Place on body part: experimental (yellow mark)", "at_en": [440, 253]},
-    {"box": [22, 322, 312, 348], "zh": "选中骨骼的 X / Y / Z 角度：左右拖调整，Ctrl+单击输入", "en": "X / Y / Z angles of the selected bone: drag, or Ctrl+click to type", "box_en": [22, 322, 352, 348]},
-    {"at": [36, 363], "zh": "操作说明（快捷键一览）", "en": "How to use (shortcut list)", "dir": "left"}
+    {"box": [68, 136, 404, 160], "box_en": [68, 136, 436, 160], "zh": "完成（绿）：存进这张图的修正；撤销 / 重做；放弃修改（红，点两次）：丢掉这次的全部改动；教程", "en": "Done (green): save into this image's corrections; Undo / Redo; Discard (red, click twice): throw away this session's edits; Tutorial"},
+    {"box": [68, 165, 128, 181], "box_en": [68, 165, 210, 181], "zh": "状态：选中了谁、手贴不上时的原因", "en": "Status: what is selected, why a hand could not be placed"},
+    {"box": [68, 183, 470, 207], "box_en": [68, 184, 372, 238], "zh": "对称编辑、限制在正常范围内、一直显示手指", "en": "Symmetric editing, keep within normal range, always show fingers"},
+    {"box": [68, 212, 312, 239], "box_en": [68, 243, 348, 268], "zh": "手部吸附：拖手靠近身体时手掌贴上去；贴合度从松到压紧", "en": "Hand snapping: the palm settles on a body you drag the hand near; fit goes from loose to pressed in"},
+    {"at": [380, 226], "at_en": [190, 285], "zh": "贴到部位：实验功能（黄色感叹号）", "en": "Place on body part: experimental (yellow mark)"},
+    {"box": [68, 291, 412, 317], "box_en": [68, 367, 400, 393], "zh": "选中骨骼的 X / Y / Z 角度：左右拖调整，Ctrl+单击输入", "en": "X / Y / Z angles of the selected bone: drag, or Ctrl+click to type"},
+    {"at": [80, 333], "at_en": [80, 409], "zh": "操作说明（快捷键一览）", "en": "How to use (shortcut list)", "dir": "left"}
   ]
 }

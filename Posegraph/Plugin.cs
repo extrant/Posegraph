@@ -144,7 +144,7 @@ public sealed class Plugin : IDalamudPlugin
         _poseEditor = new Editor.PoseEditor(framework, clientState, gameGui, keyState, data, log, applier, brio);
         _main.PoseEditor = new MainWindow.PoseEditorHooks(_poseEditor.StartAsync, _poseEditor.Finish, _poseEditor.Cancel,
                                                           () => _poseEditor.Active, _poseEditor.DrawPanel,
-                                                          () => _poseEditor.Gaze);
+                                                          () => _poseEditor.Gaze, _poseEditor.Undo, _poseEditor.Redo, () => _poseEditor.History);
         framework.Update += _poseEditor.Update;
         pi.UiBuilder.Draw += _poseEditor.Draw;
         // 在游戏画面里摆灯：灯光窗口开着时画灯的手柄；截图隐藏界面、姿势编辑器开着时让开

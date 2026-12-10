@@ -80,23 +80,11 @@ public sealed partial class MainWindow
     /// <summary>撤销、重做按钮（调整页、3D 页顶上的修正栏里）。</summary>
     private void DrawParamsUndoRedo()
     {
-        if (IconButton("##paramUndo", FontAwesomeIcon.Undo, Loc.T("撤销调整（Ctrl+Z）：调整页的数值、3D 页的关节偏移"), _paramUndo.Count > 0))
+        if (IconButton("##paramUndo", FontAwesomeIcon.Undo, Loc.T("撤销调整：调整页的数值、3D 页的关节偏移"), _paramUndo.Count > 0))
             UndoParams();
         ImGui.SameLine();
-        if (IconButton("##paramRedo", FontAwesomeIcon.Redo, Loc.T("重做（Ctrl+Y）"), _paramRedo.Count > 0))
+        if (IconButton("##paramRedo", FontAwesomeIcon.Redo, Loc.T("重做"), _paramRedo.Count > 0))
             RedoParams();
     }
 
-    /// <summary>主窗口有焦点（不在输入框里打字）时 Ctrl+Z 撤销调整、Ctrl+Y / Ctrl+Shift+Z 重做。</summary>
-    private void HandleParamsShortcuts()
-    {
-        var io = ImGui.GetIO();
-        if (!io.KeyCtrl || io.WantTextInput || !ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.Z, false))
-        {
-            if (io.KeyShift) RedoParams();
-            else UndoParams();
-        }
-        if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) RedoParams();
-    }
 }

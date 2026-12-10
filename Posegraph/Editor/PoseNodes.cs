@@ -52,6 +52,8 @@ public static class PoseNodes
             new("waist", "腰", NodeKind.Aim, "", "j_sebo_c", ["j_sebo_a", "j_sebo_b"], [0.5f, 0.5f], ["j_sebo_a", "j_sebo_b"], [0.5f, 0.5f]),
             new("chest", "胸", NodeKind.Aim, "", "j_kubi", ["j_sebo_c"], [1f], ["j_sebo_c"], [1f]),
             new("head", "头", NodeKind.Aim, "", Head, ["j_kubi", Head], [0.4f, 0.6f], ["j_kubi", Head], [0.4f, 0.6f], "j_kubi", 0.14f),
+            // 颈：点在脖子顶端（j_kao 的位置，后脑下方；脖子根那里是「胸」的点），只转脖子，头跟着走。头的点仍按 4:6 分给脖子和头
+            new("neck", "颈", NodeKind.Aim, "", Head, ["j_kubi"], [1f], ["j_kubi"], [1f]),
         };
         foreach (var (s, side) in new[] { ("l", "左"), ("r", "右") })
         {

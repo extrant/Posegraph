@@ -113,7 +113,7 @@ public sealed partial class PoseEditor
     private bool Visible(Node n, Node? selected) => n.Kind switch
     {
         NodeKind.Finger => ShowAllFingers || (selected is { } s && (s.Id == n.Hand || s.Hand == n.Hand)),
-        NodeKind.Gaze => _gaze is not null && selected is { Id: "head" or "gaze" },
+        NodeKind.Gaze => _gaze is not null && selected is { Id: "head" or "neck" or "gaze" },
         _ => true,
     };
 
@@ -137,8 +137,8 @@ public sealed partial class PoseEditor
             }
         }
         if (!keys) return;
-        if (Ctrl(io) && _keys.Pressed(EditorKeys.Z)) { if (Shift(io)) Redo(); else Undo(); return; }
-        if (Ctrl(io) && _keys.Pressed(EditorKeys.Y)) { Redo(); return; }
+        // 没有 Ctrl+Z / Ctrl+Y：Brio 选中镜头 / 角色时也用 Ctrl+Z 撤销，两边一起撤会把镜头弄乱。撤销、重做在主窗口顶栏
+        if (Ctrl(io)) return;
         if (selected is null) return;
         if (_keys.Pressed(EditorKeys.Escape)) { _selected = null; return; }
         if (_keys.Pressed(EditorKeys.P)) TogglePinAt(selected);
@@ -310,7 +310,7 @@ public sealed partial class PoseEditor
     /// <summary>每个节点看哪几项限位（取最严重的上色）。</summary>
     private static readonly Dictionary<string, string[]> NodeLimits = new()
     {
-        ["waist"] = ["j_sebo_a"], ["chest"] = ["j_sebo_b", "j_sebo_c"], ["head"] = ["j_kubi", "j_kao"],
+        ["waist"] = ["j_sebo_a"], ["chest"] = ["j_sebo_b", "j_sebo_c"], ["head"] = ["j_kubi", "j_kao"], ["neck"] = ["j_kubi"],
         ["shoulder_l"] = ["j_sako_l"], ["shoulder_r"] = ["j_sako_r"], ["elbow_l"] = ["j_ude_b_l", "j_ude_a_l"], ["elbow_r"] = ["j_ude_b_r", "j_ude_a_r"],
         ["hand_l"] = ["j_te_l"], ["hand_r"] = ["j_te_r"], ["knee_l"] = ["j_asi_c_l"], ["knee_r"] = ["j_asi_c_r"],
     };
@@ -728,6 +728,10 @@ public sealed partial class PoseEditor
         var selected = Selected;
         UI.UiText.Wrapped(Status ?? (selected is null ? Loc.T("单击角色身上的点选中；直接拖也行") : Loc.F("选中：{0}", Loc.T(selected.Label))),
                           new Vector4(1f, 0.8f, 0.3f, 1f), ImGui.GetContentRegionAvail().X);
+        // Brio 的「面部控制」是游戏自带的视线跟随，每帧把头、脖子、眼睛转向目标：开着时这里改的会被转回去（Brio 没有开关它的 IPC，只能提示）
+        if (selected is { Id: "head" or "neck" or "gaze" })
+            UI.UiText.Wrapped(Loc.T("如果 Brio 里这个角色开着「面部控制」，头、颈、视线会被它每帧转回去：先在 Brio 里关掉再调"),
+                              new Vector4(0.6f, 0.62f, 0.65f, 1f), ImGui.GetContentRegionAvail().X);
 
         var symmetric = Symmetric;
         if (ImGui.Checkbox(Loc.T("对称编辑"), ref symmetric)) Symmetric = symmetric;
@@ -764,38 +768,33 @@ public sealed partial class PoseEditor
             using (Dalamud.Interface.Utility.Raii.ImRaii.PushFont(Dalamud.Interface.UiBuilder.IconFont))
                 ImGui.TextColored(new Vector4(1f, 0.8f, 0.2f, 1f), Dalamud.Interface.FontAwesomeIcon.ExclamationTriangle.ToIconString());
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(Loc.T("「贴到部位」是实验功能，还在打磨：够不着或要拧着才够得着时不会动（状态栏说明原因），不满意就 Ctrl+Z 撤销"));
+                ImGui.SetTooltip(Loc.T("「贴到部位」是实验功能，还在打磨：够不着或要拧着才够得着时不会动（状态栏说明原因），不满意就点顶上的「撤销」"));
         }
         if (_meshStatus is { } meshStatus)
             UI.UiText.Wrapped(meshStatus, new Vector4(0.6f, 0.62f, 0.65f, 1f), ImGui.GetContentRegionAvail().X);
 
-        bool canUndo, canRedo;
-        lock (_gate) (canUndo, canRedo) = (_undo.Count > 0, _redo.Count > 0);
-        using (Dalamud.Interface.Utility.Raii.ImRaii.Disabled(!canUndo))
-            if (ImGui.Button(Loc.T("撤销"))) Undo();
-        ImGui.SameLine();
-        using (Dalamud.Interface.Utility.Raii.ImRaii.Disabled(!canRedo))
-            if (ImGui.Button(Loc.T("重做"))) Redo();
+        // 撤销 / 重做在主窗口顶栏（完成旁边）
+        var pinShown = false;
         if (selected is { Kind: NodeKind.Limb })
         {
             var pin = _pinned.Contains(selected.Id) ? Loc.T("取消钉住") : Loc.T("钉住");
-            UI.UiText.SameLineIfFits(ImGui.CalcTextSize(pin).X + ImGui.GetStyle().FramePadding.X * 2);
             if (ImGui.Button(pin)) TogglePinAt(selected);
+            pinShown = true;
         }
         if (selected?.MirrorGroup is not null)
         {
-            UI.UiText.SameLineIfFits(ImGui.CalcTextSize(Loc.T("镜像到另一侧")).X + ImGui.GetStyle().FramePadding.X * 2);
+            if (pinShown) UI.UiText.SameLineIfFits(ImGui.CalcTextSize(Loc.T("镜像到另一侧")).X + ImGui.GetStyle().FramePadding.X * 2);
             if (ImGui.Button(Loc.T("镜像到另一侧"))) MirrorSelected(selected);
         }
         if (selected is not null) DrawRotationFields(pose, selected);
 
         if (ImGui.CollapsingHeader(Loc.T("操作说明")))
         {
-            ImGui.TextWrapped(Loc.T("单击选中节点；直接拖动是自由模式：手脚用 IK，肘膝调朝向，腰胸头肩转向鼠标，骨盆平移整个人。"));
+            ImGui.TextWrapped(Loc.T("单击选中节点；直接拖动是自由模式：手脚用 IK，肘膝调朝向，腰胸颈头肩转向鼠标，骨盆平移整个人。"));
             ImGui.TextWrapped(Loc.T("选中后按 G 移动、R 旋转，移动鼠标调整；按 X / Y / Z 锁定轴（第一次是角色的左右 / 上下 / 前后，再按一次是骨骼自身的轴，第三次取消），可直接输入数字（厘米 / 度）。左键或回车确定，右键或 Esc 取消，按住 Shift 微调。"));
             ImGui.TextWrapped(Loc.T("锁轴时画方向提示：全局轴是实线、骨骼自身的轴是虚线，箭头指着正方向；旋转时扇形填充转过的角度，移动时虚线连着起点、写着厘米；鼠标旁显示 X / Y / Z 各改了多少。"));
-            ImGui.TextWrapped(Loc.T("P 钉住选中的手 / 脚（方框标记，动身体时它不动；双脚默认钉住），M 把选中这一侧镜像到另一侧，Ctrl+Z / Ctrl+Y 撤销 / 重做，Esc 取消选中。"));
-            ImGui.TextWrapped(Loc.T("选中手时会显示手指的点：拖指尖往掌心是握拳，往外是伸直。选中头时会显示视线点。"));
+            ImGui.TextWrapped(Loc.T("P 钉住选中的手 / 脚（方框标记，动身体时它不动；双脚默认钉住），M 把选中这一侧镜像到另一侧，Esc 取消选中。撤销 / 重做用顶上的按钮（不用 Ctrl+Z：Brio 也用它撤销，会把镜头一起撤掉）。"));
+            ImGui.TextWrapped(Loc.T("选中手时会显示手指的点：拖指尖往掌心是握拳，往外是伸直。选中头或颈时会显示视线点。"));
             ImGui.TextWrapped(Loc.T("手部吸附：勾上后拖手靠近身体，手掌会贴上去（绿色小圈是贴着的地方），手指顺着表面弯；按住 Alt 临时反转。手贴着表面时按 P 是钉在表面上（菱形标记）：贴的是自己的身体，之后转胸、弯腰手会跟着走。"));
         }
     }

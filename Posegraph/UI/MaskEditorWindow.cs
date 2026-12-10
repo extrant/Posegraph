@@ -130,9 +130,9 @@ public sealed class MaskEditorWindow : Window, IDisposable
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("笔头半径（[ 和 ] 调整）"));
         }
         ImGui.SameLine();
-        if (IconButton("##undo", FontAwesomeIcon.Undo, Loc.T("撤销（Ctrl+Z）"), doc.CanUndo)) doc.Undo();
+        if (IconButton("##undo", FontAwesomeIcon.Undo, Loc.T("撤销"), doc.CanUndo)) doc.Undo();
         ImGui.SameLine();
-        if (IconButton("##redo", FontAwesomeIcon.Redo, Loc.T("重做（Ctrl+Y）"), doc.CanRedo)) doc.Redo();
+        if (IconButton("##redo", FontAwesomeIcon.Redo, Loc.T("重做"), doc.CanRedo)) doc.Redo();
         ImGui.SameLine();
         if (IconButton("##fit", FontAwesomeIcon.Expand, Loc.T("适应窗口"))) _fit = true;
     }
@@ -327,12 +327,7 @@ public sealed class MaskEditorWindow : Window, IDisposable
     {
         if (!ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) || ImGui.GetIO().WantTextInput) return;
         var io = ImGui.GetIO();
-        if (io.KeyCtrl)
-        {
-            if (ImGui.IsKeyPressed(ImGuiKey.Z)) { if (io.KeyShift) doc.Redo(); else doc.Undo(); }
-            if (ImGui.IsKeyPressed(ImGuiKey.Y)) doc.Redo();
-            return;
-        }
+        if (io.KeyCtrl) return;
         if (ImGui.IsKeyPressed(ImGuiKey.B)) _tool = Tool.Brush;
         if (ImGui.IsKeyPressed(ImGuiKey.E)) _tool = Tool.Eraser;
         if (ImGui.IsKeyPressed(ImGuiKey.W)) _tool = Tool.Wand;

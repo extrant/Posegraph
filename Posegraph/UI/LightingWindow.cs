@@ -20,7 +20,7 @@ namespace Posegraph.UI;
 /// 「照谁」：单人 / 一组（一套灯罩住勾选的人）/ 每人一套 / 自动（近的合一套、远的各一套），人散开的大场景也都照得到。
 /// 下面「逐盏调整」给熟悉打光的人：每盏灯的方位、仰角、距离、颜色、光斑、灯头偏角都能改，可独显 / 关掉，改好可存成自己的方案；
 /// 还能加灯（主光、轮廓光、头发光这些预设，加进正在调的那一套）、删灯，单盏 / 整套恢复成方案原样。
-/// 灯光窗口和 3D 布光共用一份撤销记录：改参数、拖灯、加删灯、换方案都能撤销 / 重做（Ctrl+Z / Ctrl+Y）。
+/// 灯光窗口和 3D 布光共用一份撤销记录：改参数、拖灯、加删灯、换方案都能撤销 / 重做（只有按钮：Ctrl+Z 留给 Brio，它选中镜头时也用 Ctrl+Z 撤销）。
 /// </summary>
 public sealed class LightingWindow : Window
 {
@@ -113,7 +113,6 @@ public sealed class LightingWindow : Window
             ImGui.TextColored(Yellow, Loc.T("进入 GPose 后才能打光"));
             return;
         }
-        HandleShortcuts();
         DrawToolbar();
         DrawPhotoSwatches();
         DrawRigs();
@@ -122,29 +121,16 @@ public sealed class LightingWindow : Window
         DrawLights();
     }
 
-    /// <summary>窗口有焦点（不在输入框里打字）时 Ctrl+Z 撤销、Ctrl+Y / Ctrl+Shift+Z 重做。3D 布光窗口也调。</summary>
-    public void HandleShortcuts()
-    {
-        var io = ImGui.GetIO();
-        if (!io.KeyCtrl || io.WantTextInput || !ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.Z, false))
-        {
-            if (io.KeyShift) Redo();
-            else Undo();
-        }
-        if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) Redo();
-    }
-
     /// <summary>撤销、重做两个按钮（灯光窗口和 3D 布光窗口都有）。</summary>
     public void DrawUndoRedo()
     {
         using (ImRaii.Disabled(!_service.CanUndo || _busy))
             if (ImGuiComponents.IconButton("##lightUndo", FontAwesomeIcon.Undo)) Undo();
-        Tip(Loc.T("撤销（Ctrl+Z）"));
+        Tip(Loc.T("撤销"));
         ImGui.SameLine();
         using (ImRaii.Disabled(!_service.CanRedo || _busy))
             if (ImGuiComponents.IconButton("##lightRedo", FontAwesomeIcon.Redo)) Redo();
-        Tip(Loc.T("重做（Ctrl+Y）"));
+        Tip(Loc.T("重做"));
     }
 
     private void Undo()
