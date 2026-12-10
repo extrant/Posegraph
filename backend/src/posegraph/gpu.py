@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -264,6 +265,26 @@ def _query_raw(max_age: float = 2.0) -> dict | None:
 def query_gpu(max_age: float = 2.0) -> dict | None:
     """{name, totalMB, usedMB, freeMB}；没有可用独显时返回 None。结果缓存 max_age 秒。"""
     info = _query_raw(max_age)
+    return None if info is None else {k: info[k] for k in ("name", "totalMB", "usedMB", "freeMB")}
+
+
+_refreshing = threading.Lock()
+
+
+def query_gpu_nowait(max_age: float = 5.0) -> dict | None:
+    """/health 用：直接给缓存，过期了在后台线程刷新。
+    nvidia-smi 在笔记本（独显休眠、核显切换）上可能要好几秒，同步查会让 /health 超时，插件就一直以为后端离线。
+    还没查过时同步查一次（启动后第一次）。"""
+    if _cache[0] == 0.0:
+        return query_gpu(max_age)
+    if time.monotonic() - _cache[0] >= max_age and _refreshing.acquire(blocking=False):
+        def refresh() -> None:
+            try:
+                _query_raw(0)
+            finally:
+                _refreshing.release()
+        threading.Thread(target=refresh, daemon=True).start()
+    info = _cache[1]
     return None if info is None else {k: info[k] for k in ("name", "totalMB", "usedMB", "freeMB")}
 
 

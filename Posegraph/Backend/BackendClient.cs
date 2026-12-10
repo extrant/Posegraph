@@ -26,10 +26,13 @@ public sealed partial class BackendClient(Func<int> port) : IDisposable
 
     private string Url(string path) => $"http://127.0.0.1:{port()}{path}";
 
+    /// <summary>后端没开时连接会立刻被拒，不用等满；等满只发生在后端开着却回得慢的时候（笔记本上旧后端每次都现查 nvidia-smi，要好几秒）。</summary>
+    public const int HealthTimeoutSeconds = 10;
+
     public async Task<Health?> HealthAsync(CancellationToken ct = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(2));
+        cts.CancelAfter(TimeSpan.FromSeconds(HealthTimeoutSeconds));
         return await _http.GetFromJsonAsync<Health>(Url("/health"), Json, cts.Token);
     }
 

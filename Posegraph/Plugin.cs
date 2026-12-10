@@ -196,11 +196,24 @@ public sealed class Plugin : IDalamudPlugin
         _main.Toggle();
     }
 
-    private void TryStart()
+    private bool _disposed;
+
+    /// <summary>
+    /// 插件刚自动更新 / 重载时，上一个实例占的端口可能还没释放（"conflicts with an existing registration"）：
+    /// 隔 2 秒重试几次，都不行才报错。
+    /// </summary>
+    private void TryStart(int attempt = 0)
     {
+        if (_disposed || _server.IsRunning) return;
         try { _server.Start(_config.Port); }
         catch (Exception ex)
         {
+            if (attempt < 4)
+            {
+                _log.Warning(Loc.F("Posegraph HTTP 端口 {0} 暂时被占用，2 秒后重试：{1}", _config.Port, ex.Message));
+                _framework.RunOnTick(() => TryStart(attempt + 1), TimeSpan.FromSeconds(2));
+                return;
+            }
             _log.Error(ex, Loc.T("Posegraph HTTP 启动失败"));
             _chat.PrintError(Loc.F("[Posegraph] 端口 {0} 启动失败：{1}", _config.Port, ex.Message));
         }
@@ -316,6 +329,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        _disposed = true;
         _framework.Update -= OnFrameworkUpdate;
         _lighting.Dispose();
         _commands.RemoveHandler(Command);

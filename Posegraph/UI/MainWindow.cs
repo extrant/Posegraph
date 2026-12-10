@@ -129,6 +129,7 @@ public sealed partial class MainWindow : Window, IDisposable
     // 后端状态
     private Health? _health;
     private string? _healthError;
+    private bool _healthTimedOut;   // 端口上有后端但没在时限内回应（区别于连不上）
     private DateTime _lastHealth = DateTime.MinValue;
     private Task? _healthTask;
 
@@ -308,7 +309,15 @@ public sealed partial class MainWindow : Window, IDisposable
         _retryRecognize = null;
         _retryHealth = null;
         if (BackendOnline) retry();
-        else SetError(Loc.T("后端离线：点左下角的状态点启动后端"));
+        else SetError(BackendNotReadyText());
+    }
+
+    /// <summary>识别时连不上后端的原因：没回应 / 还在启动 / 没开。</summary>
+    private string BackendNotReadyText()
+    {
+        if (_healthTimedOut) return Loc.F("后端没有回应（等了 {0} 秒），可能还在启动或电脑正忙，稍后再试", BackendClient.HealthTimeoutSeconds);
+        if (_process.IsRunning) return Loc.T("后端还在启动，稍等几秒再试");
+        return Loc.T("后端离线：点左下角的状态点启动后端");
     }
 
     private void PollHealth()
@@ -323,11 +332,13 @@ public sealed partial class MainWindow : Window, IDisposable
             {
                 _health = await _client.HealthAsync();
                 _healthError = null;
+                _healthTimedOut = false;
             }
             catch (Exception ex)
             {
                 _health = null;
                 _healthError = ex.Message;
+                _healthTimedOut = ex is OperationCanceledException;
             }
         });
     }
@@ -479,6 +490,8 @@ public sealed partial class MainWindow : Window, IDisposable
                 ? Loc.F("模型已加载：{0} {1}（{2}）", DeviceLabel(h.Model.Device), h.Model.Precision, h.Model.DeviceReason)
                 : Loc.T("模型未加载（识别时自动加载）")) + Loc.F("\n设备设置：{0}，{1}", DeviceLabel(_config.BackendDevice), release));
         }
+        if (_healthTimedOut)
+            return (FontAwesomeIcon.Server, Yellow, Loc.F("端口 {0} 上的后端没有回应（等了 {1} 秒），可能还在启动或电脑正忙", _config.BackendPort, BackendClient.HealthTimeoutSeconds));
         if (_process.IsRunning) return (FontAwesomeIcon.Server, Yellow, Loc.T("后端启动中…"));
         var exit = _process.ExitCode is { } code ? Loc.F("\n上次启动的后端已退出（代码 {0}），见设置页日志", code) : "";
         return (FontAwesomeIcon.Server, Grey, Loc.T("后端离线") + exit);

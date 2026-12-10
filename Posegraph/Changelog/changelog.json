@@ -5,6 +5,28 @@
   },
   "entries": [
     {
+      "version": "0.9.2",
+      "date": "2026-12-10",
+      "title": {
+        "zh": "修正：笔记本上后端开着却显示「后端离线」、更新后端自动回滚",
+        "en": "Fix: \"Backend offline\" on laptops and backend updates rolling back"
+      },
+      "items": {
+        "zh": [
+          "修正笔记本（尤其独显休眠的）上后端明明开着、插件一直显示「后端离线」：后端每次回应状态都要现查一次显卡（nvidia-smi），笔记本上要好几秒，插件只等 2 秒就当成离线。现在插件最多等 10 秒，后端也改成用缓存、后台刷新，状态马上回",
+          "同一个原因也让「更新后端」误判新版启动失败、自动回滚到旧版。更新到这个插件版本后，到设置页点后端版本旁边的云朵下载按钮再更新一次即可",
+          "后端开着但没回应时，状态点会写明「端口上的后端没有回应」；后端还在启动时识别会提示「稍等几秒」，不再一律报离线",
+          "插件自动更新后 Posegraph HTTP 端口偶尔被上一个实例占着（conflicts with an existing registration）：现在会自动重试几次"
+        ],
+        "en": [
+          "Fixed \"Backend offline\" on laptops (especially with a sleeping dGPU) while the backend was running: the backend ran nvidia-smi on every status check, which can take several seconds on a laptop, and the plugin gave up after 2 s. The plugin now waits up to 10 s, and the backend answers from a cache refreshed in the background",
+          "The same issue made the backend update think the new backend failed to start and roll back. After updating the plugin, click the cloud download button next to the backend version in Settings again",
+          "When the backend is running but not responding, the status dot now says so; while it is still starting, recognizing asks you to wait a few seconds instead of reporting offline",
+          "After an automatic plugin update the Posegraph HTTP port was sometimes still held by the previous instance (conflicts with an existing registration); it now retries a few times"
+        ]
+      }
+    },
+    {
       "version": "0.9.1",
       "date": "2026-12-10",
       "title": {

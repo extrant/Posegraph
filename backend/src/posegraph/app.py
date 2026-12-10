@@ -45,7 +45,7 @@ from . import depth, detect, hands, masks, session_archive, tuning
 from .config import SERVICE_ROOT, settings
 from .estimators import create_estimator
 from . import RUNTIME_REQUIRED, __version__
-from .gpu import query_gpu
+from .gpu import query_gpu_nowait
 from .i18n import set_language, tr
 from .retarget import races
 from .retarget.brio_pose import BrioPose
@@ -182,9 +182,10 @@ def _reason(r) -> str:
 
 @app.get("/health")
 def health() -> dict:
-    # 显卡信息走 nvidia-smi：模型不在 GPU 上时不能为了查询去初始化 CUDA（会常驻几百 MB 显存）
+    # 显卡信息走 nvidia-smi：模型不在 GPU 上时不能为了查询去初始化 CUDA（会常驻几百 MB 显存）；
+    # 用缓存、后台刷新，nvidia-smi 慢（笔记本）时 /health 也能马上回
     return {"status": "ok", "version": app.version, "runtime": RUNTIME_REQUIRED, "estimator": _estimator.name, "model": _model_info(),
-            "gpu": query_gpu(), "sessions": len(_sessions),
+            "gpu": query_gpu_nowait(), "sessions": len(_sessions),
             "detectors": detect.available()}
 
 
