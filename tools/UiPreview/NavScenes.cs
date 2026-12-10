@@ -54,6 +54,27 @@ internal static class NavScenes
             app.Shot(path, Draw, [app.Main.WindowName, app.Split.WindowName], frames: 6);
             app.Split.IsOpen = false;
         };
+        // 回归：后端在跑，但主窗口还没查过后端状态（关着 / 刚打开）就从图库打开图片，不该报「后端离线」
+        scenes["check-open-cold"] = (app, path) =>
+        {
+            Prepare(app, MainWindow.Page.Recognize);
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            string Status() => (string)typeof(MainWindow).GetField("_statusText", flags)!.GetValue(app.Main)!;
+            app.Main.OpenImage(Demo.Image("lean-wall"));
+            Console.WriteLine($"[cold] 打开后立刻：{Status()}");
+            var seen = new List<string>();
+            for (var i = 0; i < 200; i++)
+            {
+                Host.Current.Frame(() => Host.DrawWindow(app.Main));
+                System.Threading.Thread.Sleep(50);
+                if (seen.Count == 0 || seen[^1] != Status()) seen.Add(Status());
+            }
+            Console.WriteLine("[cold] 状态变化：" + string.Join(" → ", seen));
+            Console.WriteLine($"[cold] healthTask={(typeof(MainWindow).GetField("_healthTask", flags)!.GetValue(app.Main) as System.Threading.Tasks.Task)?.Status} "
+                              + $"retry={typeof(MainWindow).GetField("_retryRecognize", flags)!.GetValue(app.Main) is not null} "
+                              + $"error={typeof(MainWindow).GetField("_healthError", flags)!.GetValue(app.Main)} online={app.Main.BackendOnline}");
+            app.Shot(path, () => Host.DrawWindow(app.Main), [app.Main.WindowName], frames: 3);
+        };
         scenes["main-status"] = (app, path) =>
         {
             Prepare(app, MainWindow.Page.Recognize);

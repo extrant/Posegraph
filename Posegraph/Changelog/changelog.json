@@ -5,6 +5,26 @@
   },
   "entries": [
     {
+      "version": "0.9.1",
+      "date": "2026-12-10",
+      "title": {
+        "zh": "修正：后端已经开了，插件还报「后端离线」",
+        "en": "Fix: \"Backend offline\" while the backend was already running"
+      },
+      "items": {
+        "zh": [
+          "主窗口关着或折叠时，插件不再检查后端：自己开了后端（比如运行 Start-Backend.bat）之后从图库打开图片、批量识别，会误报「后端离线」。现在不管主窗口开没开都会检查",
+          "识别时如果记着的状态是离线，先显示「连接后端…」再查一次，连上了就接着识别，确实没开才报离线",
+          "离线提示改成「点左下角的状态点启动后端」（0.9.0 起后端开关在主窗口导航最下面的状态点里）"
+        ],
+        "en": [
+          "With the main window closed or collapsed the plugin stopped checking the backend, so after starting the backend yourself (for example with Start-Backend.bat), opening an image from the library or batch recognizing said \"Backend offline\". It is now checked whether or not the main window is open",
+          "If the backend looks offline when recognizing, the plugin shows \"Connecting to the backend…\" and checks again first; it only reports offline when the backend really isn't running",
+          "The offline message now points to the status dot at the bottom left (since 0.9.0 the backend controls are there)"
+        ]
+      }
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-09",
       "title": {

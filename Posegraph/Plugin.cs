@@ -281,6 +281,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>画所有窗口；ReShade 兼容截图期间不画（拷的是屏幕上的最终画面）。</summary>
     private void DrawWindows()
     {
+        _main.PollBackendIfHidden();   // 主窗口关着 / 折叠时也要知道后端在不在（图库识别、打开图片要用）
         if (_composition.HideUi) return;
         _windows.Draw();
         _auxMenu.DrawDialogs();

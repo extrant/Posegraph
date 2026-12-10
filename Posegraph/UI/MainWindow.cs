@@ -285,6 +285,32 @@ public sealed partial class MainWindow : Window, IDisposable
         _missingComponents = _packageRuntime is not null ? BackendUpdater.MissingComponents(_config.BackendDir) : [];
     }
 
+    private DateTime _lastDraw = DateTime.MinValue;
+
+    /// <summary>
+    /// 后端状态原来只在主窗口画的时候查：主窗口关着或折叠时，用户自己开了后端，插件还以为离线，
+    /// 从图库打开图片、批量识别都报「后端离线」。主窗口这一秒没画过就在这里查（每 2 秒一次）。
+    /// </summary>
+    public void PollBackendIfHidden()
+    {
+        if (DateTime.UtcNow - _lastDraw <= TimeSpan.FromSeconds(1)) return;
+        PollHealth();
+        RetryRecognizeAfterHealth();
+    }
+
+    /// <summary>识别时后端看起来离线：等刚发出去的那次查询回来，在线就接着识别，否则报离线。</summary>
+    private Action? _retryRecognize;
+    private Task? _retryHealth;   // 为这次重试发出的查询（每次查询离线时要等满 2 秒，轮询会接着发下一次，所以认准这一个）
+
+    private void RetryRecognizeAfterHealth()
+    {
+        if (_retryRecognize is not { } retry || _retryHealth is { IsCompleted: false }) return;
+        _retryRecognize = null;
+        _retryHealth = null;
+        if (BackendOnline) retry();
+        else SetError(Loc.T("后端离线：点左下角的状态点启动后端"));
+    }
+
     private void PollHealth()
     {
         _probe.Tick();
@@ -566,7 +592,15 @@ public sealed partial class MainWindow : Window, IDisposable
         }
         if (!BackendOnline)
         {
-            SetError(Loc.T("后端离线：先点右上角电源按钮启动"));
+            // 记着的状态可能是旧的（刚自己开了后端、两次查询之间）：马上再查一次，连上了就接着识别
+            if (_retryRecognize is null)
+            {
+                _retryRecognize = () => Recognize(path, force, note, focalMm);
+                _lastHealth = DateTime.MinValue;
+                PollHealth();
+                _retryHealth = _healthTask;
+                SetStatus(Loc.T("连接后端…"), Yellow);
+            }
             return;
         }
         _recognizing = true;
@@ -1100,7 +1134,9 @@ public sealed partial class MainWindow : Window, IDisposable
         }
         WindowPos = ImGui.GetWindowPos();
         WindowSize = ImGui.GetWindowSize();
+        _lastDraw = DateTime.UtcNow;
         PollHealth();
+        RetryRecognizeAfterHealth();
         RefreshActors();
         DragSource();
 
