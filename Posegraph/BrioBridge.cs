@@ -31,7 +31,12 @@ public sealed class BrioBridge(IDalamudPluginInterface pi)
         catch { return false; }
     }
 
-    public IGameObject[] GetActors() => _getAllActors.Invoke() ?? [];
+    /// <summary>Brio 没加载完 / 没启用时 IPC 未注册会抛异常，这里当作没有角色。</summary>
+    public IGameObject[] GetActors()
+    {
+        try { return _getAllActors.Invoke() ?? []; }
+        catch (Dalamud.Plugin.Ipc.Exceptions.IpcError) { return []; }
+    }
 
     public string? GetPose(IGameObject actor) => _getPoseAsJson.Invoke(actor);
 

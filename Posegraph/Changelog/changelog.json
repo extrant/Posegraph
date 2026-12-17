@@ -5,6 +5,22 @@
   },
   "entries": [
     {
+      "version": "0.9.4",
+      "date": "2026-12-18",
+      "title": {
+        "zh": "修正：Brio 比 Posegraph 晚加载时主窗口一直闪、日志刷屏",
+        "en": "Fix: main window flickering and log spam when Brio loads after Posegraph"
+      },
+      "items": {
+        "zh": [
+          "Brio 还没加载完时，Posegraph 每秒去要一次角色列表都会报错（Brio.GetAllActors.V3 was not registered yet），主窗口跟着闪、Dalamud 日志刷满。现在 Brio 没准备好就当作暂时没有角色，等 Brio 加载完自动恢复"
+        ],
+        "en": [
+          "While Brio was still loading, Posegraph asked it for the actor list every second and got an error each time (Brio.GetAllActors.V3 was not registered yet), so the main window flickered and the Dalamud log filled up. Now it treats Brio as having no actors yet and picks them up once Brio is ready"
+        ]
+      }
+    },
+    {
       "version": "0.9.3",
       "date": "2026-12-10",
       "title": {
