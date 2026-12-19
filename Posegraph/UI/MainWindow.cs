@@ -936,7 +936,7 @@ public sealed partial class MainWindow : Window, IDisposable
         if (_result is not { } r || _imagePath is not { } image) return;
         _ = Run(async () =>
         {
-            var preview = await TextureImages.ThumbnailPngAsync(_textures, _readback, await File.ReadAllBytesAsync(image), 256);
+            var preview = await TextureImages.ThumbnailPngAsync(_textures, _readback, image, 256);
             var path = BrioPoseLibrary.Save(r.Pose, Races.Suffixed(Path.GetFileNameWithoutExtension(image), r.Race?.Code ?? _raceOverride ?? _detectedRace),
                                             Library.Meta(image)?.Tags ?? [], preview, Path.GetFileName(image));
             SetStatus(Loc.F("已存到 Brio 姿势库：{0}", Path.GetFileName(path)), Green);
@@ -955,7 +955,7 @@ public sealed partial class MainWindow : Window, IDisposable
             if (Library.AuxCount(sha1) > 0) await Recognition.AttachAuxAsync(info.SessionId, sha1);
             var p = Library.ReadCorrection(sha1)?.Params.Clone() ?? LoadParams(_preset);
             var r = await _client.RetargetAsync(info.SessionId, 0, p, null, _raceOverride ?? _detectedRace);
-            var preview = await TextureImages.ThumbnailPngAsync(_textures, _readback, await File.ReadAllBytesAsync(image), 256);
+            var preview = await TextureImages.ThumbnailPngAsync(_textures, _readback, image, 256);
             return BrioPoseLibrary.Save(r.Pose, Races.Suffixed(Path.GetFileNameWithoutExtension(image), r.Race?.Code ?? _raceOverride ?? _detectedRace),
                                         Library.Meta(image)?.Tags ?? [], preview, Path.GetFileName(image));
         }

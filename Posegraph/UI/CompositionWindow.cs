@@ -19,7 +19,7 @@ namespace Posegraph.UI;
 /// <summary>
 /// 构图与截图：在游戏画面上画出构图框（照片比例或常用比例，横竖可切），框外压暗，可叠参考线；
 /// 显示 / 设置相当于全画幅相机的等效焦距；一键截图只截游戏渲染的画面（不含插件界面），按构图框裁好存成 PNG。
-/// 开了「ReShade 兼容」时改为藏起游戏界面和插件窗口，拷屏幕上的最终画面（见 ScreenCapture），截完恢复。
+/// 开了「兼容模式」时改为藏起游戏界面和插件窗口，拷屏幕上的最终画面（见 ScreenCapture），截完恢复。
 /// 构图框和复刻镜头的约定一致：比游戏画面窄的照片上下对齐，更宽的左右对齐（见后端 camera.game_fov_y）。
 /// </summary>
 public sealed class CompositionWindow : Window, IEmbeddable
@@ -76,7 +76,7 @@ public sealed class CompositionWindow : Window, IEmbeddable
     public static string DefaultShotDir
         => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Posegraph", "Screenshots");
 
-    /// <summary>ReShade 兼容截图期间为 true：插件的窗口和构图框都不画（拷的是屏幕上的最终画面）。</summary>
+    /// <summary>兼容模式截图期间为 true：插件的窗口和构图框都不画（拷的是屏幕上的最终画面）。</summary>
     public bool HideUi { get; private set; }
 
     private string ShotDir => string.IsNullOrWhiteSpace(_config.ScreenshotDir) ? DefaultShotDir : _config.ScreenshotDir;
@@ -236,34 +236,34 @@ public sealed class CompositionWindow : Window, IEmbeddable
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Camera, Loc.T("截图")))
                 Shoot();
         Tip(_config.ShotReShade
-            ? Loc.T("拷屏幕上的最终画面（带 ReShade），PNG 无损，按构图框裁切。\n截时会藏起游戏界面和 Posegraph 窗口，别的插件窗口要自己关")
-            : Loc.T("只截游戏渲染的画面（不含插件窗口），PNG 无损，按构图框裁切。\n游戏界面要先隐藏"));
+            ? Loc.T("兼容模式：拷屏幕上的最终画面（带 ReShade），PNG 无损，按构图框裁切。\n截时会藏起游戏界面和 Posegraph 窗口，别的插件窗口要自己关")
+            : Loc.T("只截游戏渲染的画面（不含插件窗口），PNG 无损，按构图框裁切。\n游戏界面要先隐藏。截图时游戏崩溃的话，在右边齿轮里打开兼容模式"));
         ImGui.SameLine();
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.FolderOpen, Loc.T("打开文件夹")))
         {
             Directory.CreateDirectory(ShotDir);
             Dalamud.Utility.Util.OpenLink(ShotDir);
         }
-        // 设一次就不动的（ReShade 兼容、截图文件夹）收进齿轮弹层；开着 ReShade 兼容时按钮旁写出来
+        // 设一次就不动的（兼容模式、截图文件夹）收进齿轮弹层；开着兼容模式时按钮旁写出来
         ImGui.SameLine();
         if (ImGuiComponents.IconButton("##shotOptions", FontAwesomeIcon.Cog)) ImGui.OpenPopup("##shotOptionsPop");
-        Tip(Loc.T("截图选项：ReShade 兼容、截图文件夹"));
+        Tip(Loc.T("截图选项：兼容模式、截图文件夹"));
         if (_config.ShotReShade)
         {
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled(Loc.T("ReShade 兼容"));
+            ImGui.TextDisabled(Loc.T("兼容模式"));
         }
         if (ImGui.BeginPopup("##shotOptionsPop"))
         {
             var width = 360 * ImGuiHelpers.GlobalScale;
             var reshade = _config.ShotReShade;
-            if (ImGui.Checkbox(Loc.T("ReShade 兼容"), ref reshade))
+            if (ImGui.Checkbox(Loc.T("兼容模式"), ref reshade))
             {
                 _config.ShotReShade = reshade;
                 _pi.SavePluginConfig(_config);
             }
-            UiText.Wrapped(Loc.T("普通截图截不到 ReShade 的效果。勾上后截图时先藏起界面，拷屏幕上的最终画面。需要窗口或无边框模式"),
+            UiText.Wrapped(Loc.T("截图时游戏崩溃（DirectX 致命错误）就勾上。勾上后截图时先藏起界面，从屏幕上拷最终画面，完全不经过游戏的 DirectX；ReShade 的效果也会截进去。需要窗口或无边框模式"),
                            PosegraphTheme.Grey, width);
             ImGui.Spacing();
             var dir = _config.ScreenshotDir;
@@ -294,7 +294,11 @@ public sealed class CompositionWindow : Window, IEmbeddable
         Tip(Loc.T("只改构图框和截图；镜头要重新复刻（选普通）或自己转回来"));
     }
 
-    /// <summary>截游戏画面（ImGui 绘制之前的那一帧），按构图框裁切后存 PNG。必须在绘制线程调用（读 ImGui 视口）。</summary>
+    /// <summary>
+    /// 截游戏画面（ImGui 绘制之前的那一帧），按构图框裁切后存 PNG。必须在绘制线程调用（读 ImGui 视口）。
+    /// 显卡上只做两件事：按构图框拷一块、读回一次。透明度、旋转、PNG 编码都在内存里做——
+    /// 以前让 Dalamud 在游戏的 D3D 上下文里画一遍去透明度、再建几张贴图转向 / 存图，有玩家截图时 DirectX 崩溃。
+    /// </summary>
     public void Shoot()
     {
         if (_config.ShotReShade)
@@ -303,7 +307,7 @@ public sealed class CompositionWindow : Window, IEmbeddable
             return;
         }
         var vp = ImGui.GetMainViewport();
-        var args = new ImGuiViewportTextureArgs { ViewportId = vp.ID, TakeBeforeImGuiRender = true, KeepTransparency = false };
+        var args = new ImGuiViewportTextureArgs { ViewportId = vp.ID, TakeBeforeImGuiRender = true, KeepTransparency = true };
         if (_config.FrameShow)
         {
             var frame = FrameRect(vp.Size);
@@ -319,14 +323,23 @@ public sealed class CompositionWindow : Window, IEmbeddable
             try
             {
                 Directory.CreateDirectory(ShotDir);
-                using var texture = await _textures.CreateFromImGuiViewportAsync(args, "Posegraph screenshot");
-                using var rotated = rotation != 0 ? await RotateAsync(texture, rotation) : null;
-                var output = rotated ?? texture;
-                var encoder = _readback.GetSupportedImageEncoderInfos()
-                    .FirstOrDefault(c => c.MimeTypes.Contains("image/png", StringComparer.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException(Loc.T("未找到 PNG 图像编码器"));
-                await _readback.SaveToFileAsync(output, encoder.ContainerGuid, path, null, true);
-                SetStatus(Loc.F("已保存 {0}（{1}×{2}）", Path.GetFileName(path), output.Width, output.Height), Green);
+                // 截视口、读回都经 GameThread 从主线程发起（原因见 GameThread）
+                var texture = await GameThread.Run(() => _textures.CreateFromImGuiViewportAsync(args, "Posegraph screenshot"));
+                RawImageSpecification spec;
+                byte[] data;
+                try
+                {
+                    // 必须 new 而不是 default：default 的 Uv1 是 (0,0)，Dalamud 会当成「要改」而改走画一遍的路，
+                    // 按游戏画面的透明度混合到黑底上，出来一片黑；new 出来 Uv1 = (1,1)，只拷到暂存贴图读回
+                    (spec, data) = await GameThread.Run(() => _readback.GetRawImageAsync(texture, new TextureModificationArgs(), true));
+                }
+                finally
+                {
+                    await _framework.RunOnFrameworkThread(texture.Dispose);
+                }
+                var image = ShotImage.Rotate(ShotImage.Convert(data, spec.Pitch, spec.DxgiFormat, 0, 0, spec.Width, spec.Height), rotation);
+                ShotImage.SavePng(image, path);
+                SetStatus(Loc.F("已保存 {0}（{1}×{2}）", Path.GetFileName(path), image.Width, image.Height), Green);
             }
             catch (Exception ex)
             {
@@ -354,17 +367,19 @@ public sealed class CompositionWindow : Window, IEmbeddable
     }
 
     /// <summary>
-    /// ReShade 兼容截图：藏起游戏界面和插件窗口，等这一帧显示到屏幕上，拷屏幕上的游戏窗口，马上恢复；再按构图框裁切存 PNG。
+    /// 兼容模式截图：藏起游戏界面和插件窗口，等这一帧显示到屏幕上，拷屏幕上的游戏窗口，马上恢复；再按构图框裁切存 PNG。
+    /// 拷屏幕走 Windows 的 GDI，裁切、旋转、编码都在内存里，截图期间完全不碰游戏的 DirectX（ReShade 的效果也在画面里）。
     /// 必须在绘制线程调用。
     /// </summary>
     private void ShootScreen()
     {
         var vp = ImGui.GetMainViewport();
-        TextureModificationArgs? crop = null;
+        var (u0, v0, u1, v1) = (0f, 0f, 1f, 1f);
         if (_config.FrameShow)
         {
             var frame = FrameRect(vp.Size);
-            crop = new TextureModificationArgs { Uv0 = frame.Min / vp.Size, Uv1 = (frame.Min + frame.Size) / vp.Size };
+            (u0, v0) = (frame.Min.X / vp.Size.X, frame.Min.Y / vp.Size.Y);
+            (u1, v1) = ((frame.Min.X + frame.Size.X) / vp.Size.X, (frame.Min.Y + frame.Size.Y) / vp.Size.Y);
         }
         var path = Path.Combine(ShotDir, $"Posegraph_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
         var rotation = Rotation;
@@ -384,15 +399,10 @@ public sealed class CompositionWindow : Window, IEmbeddable
                 if (hidGameUi) await ShowGameUiAsync();
                 hidGameUi = false;
                 Directory.CreateDirectory(ShotDir);
-                using var image = await _textures.CreateFromRawAsync(RawImageSpecification.Bgra32(shot.Width, shot.Height), shot.Pixels, "Posegraph screen shot");
-                using var cropped = crop is { } args ? await _textures.CreateFromExistingTextureAsync(image, args, true, "Posegraph screen crop") : null;
-                using var rotated = rotation != 0 ? await RotateAsync(cropped ?? image, rotation) : null;
-                var output = rotated ?? cropped ?? image;
-                var encoder = _readback.GetSupportedImageEncoderInfos()
-                    .FirstOrDefault(c => c.MimeTypes.Contains("image/png", StringComparer.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException(Loc.T("未找到 PNG 图像编码器"));
-                await _readback.SaveToFileAsync(output, encoder.ContainerGuid, path, null, true);
-                SetStatus(Loc.F("已保存 {0}（{1}×{2}）", Path.GetFileName(path), output.Width, output.Height), Green);
+                var (x, y, w, h) = ShotImage.CropRect(shot.Width, shot.Height, u0, v0, u1, v1);
+                var image = ShotImage.Rotate(ShotImage.Convert(shot.Pixels, shot.Width * 4, 88, x, y, w, h), rotation);   // 88 = B8G8R8X8（GDI 的透明度那一字节没用）
+                ShotImage.SavePng(image, path);
+                SetStatus(Loc.F("已保存 {0}（{1}×{2}）", Path.GetFileName(path), image.Width, image.Height), Green);
             }
             catch (Exception ex)
             {
@@ -553,23 +563,6 @@ public sealed class CompositionWindow : Window, IEmbeddable
             dl.AddLine(new Vector2(max.X, y), new Vector2(max.X, Math.Min(y + dash, max.Y)), green, 1.5f);
         }
         dl.AddText(min + new Vector2(6, 4), green, Loc.T("原图"));
-    }
-
-    /// <summary>截图转 90°（顺旋 / 逆旋）：1 顺时针、-1 逆时针。读回像素在内存里转，再建一张新贴图（原贴图不关）。</summary>
-    private async Task<IDalamudTextureWrap> RotateAsync(IDalamudTextureWrap texture, int rotation)
-    {
-        var (spec, data) = await _readback.GetRawImageAsync(texture, default, true);
-        if (spec.BitsPerPixel != 32) throw new InvalidOperationException(Loc.F("截图格式不支持旋转：{0}", spec.DxgiFormat));
-        int w = spec.Width, h = spec.Height, pitch = spec.Pitch;
-        var output = new byte[w * h * 4];
-        var src = MemoryMarshal.Cast<byte, uint>(data.AsSpan());
-        var dst = MemoryMarshal.Cast<byte, uint>(output.AsSpan());
-        var srcStride = pitch / 4;
-        // 转完是 h 宽 × w 高。顺时针：目标 (x, y) ← 源 (y, h − 1 − x)；逆时针：← 源 (w − 1 − y, x)
-        for (var y = 0; y < w; y++)
-        for (var x = 0; x < h; x++)
-            dst[y * h + x] = rotation > 0 ? src[(h - 1 - x) * srcStride + y] : src[x * srcStride + (w - 1 - y)];
-        return await _textures.CreateFromRawAsync(new RawImageSpecification(h, w, h * 4, spec.DxgiFormat), output, "Posegraph rotated shot");
     }
 
     private void SetStatus(string text, Vector4 color) => (_status, _statusColor) = (text, color);

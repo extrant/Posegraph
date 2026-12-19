@@ -116,7 +116,7 @@ public class Configuration : IPluginConfiguration
     /// <summary>截图文件夹；空为 文档\Posegraph\Screenshots。</summary>
     public string ScreenshotDir { get; set; } = "";
 
-    /// <summary>ReShade 兼容截图：自动藏起游戏界面和插件窗口，拷屏幕上的最终画面（带 ReShade 等后期），截完恢复。</summary>
+    /// <summary>截图兼容模式（存档里沿用旧名）：自动藏起游戏界面和插件窗口，拷屏幕上的最终画面（带 ReShade 等后期），截完恢复。</summary>
     public bool ShotReShade { get; set; }
     /// <summary>
     /// 上次复刻镜头选的转向：0 普通，1 顺旋（镜头侧倒 90°，游戏里人头朝左，截图顺时针转回正），-1 逆旋（反过来）。

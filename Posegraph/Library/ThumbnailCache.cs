@@ -158,10 +158,11 @@ public sealed class ThumbnailCache(ITextureProvider textures, IPluginLog log, in
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // WIC 直接解不了（少见格式、解码器缺失）：退回 Dalamud 的整张解码再缩小，结果和以前一样
+            // WIC 直接解不了（少见格式、解码器缺失）：退回 Dalamud 整张解码，不再缩小——
+            // Dalamud 的缩图（CreateFromExistingTextureAsync）会在后台线程用 D3D 上下文，国服 Dalamud 下不安全（见 GameThread）
             log.Debug($"[Posegraph] WIC 缩略图解码失败，改用 Dalamud 解码：{path}（{ex.Message}）");
             var bytes = await File.ReadAllBytesAsync(path, _cts.Token);
-            return await TextureImages.ThumbnailAsync(textures, bytes, side, _cts.Token);
+            return await textures.CreateFromImageAsync(bytes, "Posegraph thumbnail", _cts.Token);
         }
         _cts.Token.ThrowIfCancellationRequested();
         return await textures.CreateFromRawAsync(RawImageSpecification.Rgba32(image.Width, image.Height), image.Rgba,

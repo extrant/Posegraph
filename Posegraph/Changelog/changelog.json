@@ -5,6 +5,26 @@
   },
   "entries": [
     {
+      "version": "0.9.5",
+      "date": "2026-12-20",
+      "title": {
+        "zh": "修正截图时游戏崩溃（DirectX 致命错误）/ 卡死，截图加「兼容模式」",
+        "en": "Fix game crashes (DirectX fatal error) and freezes when taking screenshots; new screenshot compatibility mode"
+      },
+      "items": {
+        "zh": [
+          "修正截图时游戏偶尔弹「DirectX 出现了致命错误」后闪退、或者卡死：截图、转向、存 PNG 有几步会在后台线程上动游戏的 DirectX，碰上游戏正在绘制就会出事。现在这些都从游戏主线程发起，转向、编码 PNG 改在内存里做",
+          "截图选项里的「ReShade 兼容」改名「兼容模式」：从屏幕上拷最终画面，完全不经过游戏的 DirectX，ReShade 的效果也会截进去。截图还崩的话就打开它（需要窗口或无边框模式；以前勾过的照样开着）",
+          "图库缩略图、从剪贴板粘贴图片、HEIC 等格式转换、导出到 Brio 姿势库的预览图也改成同样的做法，避免同样的崩溃"
+        ],
+        "en": [
+          "Fixed the game occasionally crashing with \"DirectX fatal error\" or freezing when taking a screenshot: a few steps of capturing, rotating and saving touched the game's DirectX from a background thread, which goes wrong if the game is drawing at that moment. They now start on the game's main thread, and rotating and PNG encoding happen in memory",
+          "\"ReShade compatible\" in the screenshot options is now \"Compatibility mode\": it copies the final image from the screen without going through the game's DirectX at all, and ReShade effects are included. Turn it on if screenshots still crash (needs windowed or borderless mode; it stays on if you had it ticked)",
+          "Gallery thumbnails, pasting images from the clipboard, converting formats like HEIC and the preview image when saving to the Brio pose library work the same way now, avoiding the same crash"
+        ]
+      }
+    },
+    {
       "version": "0.9.4",
       "date": "2026-12-18",
       "title": {

@@ -3,12 +3,12 @@ using System.Runtime.InteropServices;
 namespace Posegraph.UI;
 
 /// <summary>
-/// ReShade 兼容截图：直接拷屏幕上游戏窗口那块（DWM 合成后的最终画面，ReShade 等所有后期都在里面）。
+/// 兼容模式截图：直接拷屏幕上游戏窗口那块（DWM 合成后的最终画面，ReShade 等所有后期都在里面）。
 /// 只适用于窗口 / 无边框窗口；全屏独占时读到的是黑的。窗口被别的窗口挡住的部分也会被拷进来。
 /// </summary>
 internal static class ScreenCapture
 {
-    /// <summary>拷游戏窗口客户区，返回 BGRA 像素（透明度填满）。</summary>
+    /// <summary>拷游戏窗口客户区，返回 BGRA 像素（透明度那一字节没用）。</summary>
     public static (byte[] Pixels, int Width, int Height) Capture(nint window)
     {
         if (!GetClientRect(window, out var rect) || rect.Right <= 0 || rect.Bottom <= 0)
@@ -30,11 +30,8 @@ internal static class ScreenCapture
             if (GetDIBits(memory, bitmap, 0, (uint)height, pixels, ref info, 0) == 0)
                 throw new InvalidOperationException(Loc.T("拷屏幕失败"));
             var black = true;
-            for (var i = 0; i < pixels.Length; i += 4)
-            {
-                if (black && (pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0) black = false;
-                pixels[i + 3] = 255;
-            }
+            for (var i = 0; i < pixels.Length && black; i += 4)
+                if ((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0) black = false;
             if (black) throw new InvalidOperationException(Loc.T("屏幕上读到的是全黑：全屏独占模式读不到，换成无边框窗口"));
             return (pixels, width, height);
         }

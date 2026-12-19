@@ -163,6 +163,7 @@ public sealed class Plugin : IDalamudPlugin
         _main.LibraryChanged = _library.Refresh;
         _dragDrop = dragDrop;
         _framework = framework;
+        GameThread.Init(framework);
         _clientState = clientState;
         _brio = brio;
         // 本插件只在 GPose 里有用：不受 Dalamud"GPose 中隐藏插件界面"设置影响（与 Brio 默认一致）
@@ -291,7 +292,7 @@ public sealed class Plugin : IDalamudPlugin
         });
     }
 
-    /// <summary>画所有窗口；ReShade 兼容截图期间不画（拷的是屏幕上的最终画面）。</summary>
+    /// <summary>画所有窗口；兼容模式截图期间不画（拷的是屏幕上的最终画面）。</summary>
     private void DrawWindows()
     {
         _main.PollBackendIfHidden();   // 主窗口关着 / 折叠时也要知道后端在不在（图库识别、打开图片要用）

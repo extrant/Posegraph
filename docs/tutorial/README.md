@@ -422,7 +422,7 @@ Click **Composition** in the main window's left navigation; **Pop out** at the t
 - **Show framing guide** draws a frame of the chosen aspect ratio over the game, dims the outside and can add guides such as the rule of thirds; switch between landscape and portrait.
 - **Fit to photo** takes the ratio and orientation from the photo; with the photo ratio you can still force landscape or portrait (the ratio is flipped and part of the photo is cropped). "Photo reference" overlays the photo inside the frame so you can line up the camera; you can also overlay the skeleton recognized from it.
 - In GPose it shows and sets the **equivalent full-frame focal length** (the 35 mm, 85 mm photographers talk about).
-- **Screenshot** captures the game's own render inside the frame, saved to Documents\Posegraph\Screenshots by default; the button next to it opens the folder. The screenshot folder and "ReShade compatible" are under the cog on the right.
+- **Screenshot** captures the game's own render inside the frame, saved to Documents\Posegraph\Screenshots by default; the button next to it opens the folder. The screenshot folder and "Compatibility mode" are under the cog on the right (turn it on if the game crashes when you shoot; it also captures ReShade).
 - When the camera was matched with roll right / roll left (see section 11), the framing guide and photo reference lie on their side and screenshots are turned back upright automatically; the page shows a note, and "Back to normal" only changes the guide and screenshots.
 
 ## 16. Video motion (beta)
