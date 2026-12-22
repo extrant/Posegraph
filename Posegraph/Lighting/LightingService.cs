@@ -525,11 +525,13 @@ public sealed partial class LightingService : IDisposable
     /// <summary>
     /// Posegraph 给某个角色套了姿势：主窗口的图换过且图库里存了灯光 → 恢复那套灯；否则打着光的正是这个角色 → 按新姿势重新摆。
     /// </summary>
-    private void OnPoseApplied(int? actor) => _ = Task.Run(async () =>
+    private void OnPoseApplied(PoseApplier.AppliedPose applied) => _ = Task.Run(async () =>
     {
         try
         {
             if (!_clientState.IsGPosing) return;
+            // 套姿势要几十帧：这期间 GPose 目标换了人，就按实际套到的角色打光
+            var actor = applied.Actor ?? ((await _applier.IdentifyAsync(null))?.Index == applied.Index ? null : applied.Index);
             var current = CurrentImage?.Invoke();
             var newImage = current is { } c && c.Image != _lastImage;
             if (current is { } cur) _lastImage = cur.Image;

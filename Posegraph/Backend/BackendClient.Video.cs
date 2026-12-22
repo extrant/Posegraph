@@ -43,9 +43,9 @@ public sealed partial class BackendClient
         return (await ReadAsync<VideoJobStatus>(resp))!;
     }
 
-    public async Task<VideoJobStatus> VideoJobAsync(string jobId)
+    public async Task<VideoJobStatus> VideoJobAsync(string jobId, CancellationToken ct = default)
     {
-        using var resp = await _http.GetAsync(Url($"/jobs/{jobId}"));
+        using var resp = await _http.GetAsync(Url($"/jobs/{jobId}"), ct);
         return (await ReadAsync<VideoJobStatus>(resp))!;
     }
 

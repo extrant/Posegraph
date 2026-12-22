@@ -100,6 +100,21 @@ public sealed partial class MainWindow : Window, IDisposable
     /// <summary>当前选中的角色（null 为 GPose 目标），灯光窗口照它打光。</summary>
     public int? SelectedActor => _actor;
 
+    /// <summary>
+    /// 表情、视频页默认用哪个角色：主窗口选的那个；选「GPose 目标」时是现在的目标；都没有时只有一个角色才用它，
+    /// 有好几个就返回 null，不替用户猜。必须在主线程（绘制时）调用。
+    /// </summary>
+    public int? DefaultActor
+    {
+        get
+        {
+            bool Exists(int index) => _actors.Any(x => x.Index == index);
+            if (_actor is { } selected && Exists(selected)) return selected;
+            if (_applier.Resolve(null) is { } target && Exists(target.ObjectIndex)) return target.ObjectIndex;
+            return _actors.Length == 1 ? _actors[0].Index : null;
+        }
+    }
+
     /// <summary>主窗口当前的图在图库里的内容哈希（存灯光、修正用）；没打开图为 null。</summary>
     public string? CurrentImageSha1 => _imageSha1;
 
@@ -442,6 +457,13 @@ public sealed partial class MainWindow : Window, IDisposable
             _actorStates[_actorKey] = new ActorState(_detectedRace, _raceOverride, _resetPending);
     }
 
+    /// <summary>退出 GPose 时由 Plugin 调用（主窗口关着时 RefreshActors 不会运行，不能只靠它清）。</summary>
+    public void LeaveGpose()
+    {
+        _actors = [];
+        ForgetActors();
+    }
+
     /// <summary>退出 GPose：角色都没了，下次进 GPose 会重新分配 ObjectIndex，按角色记的状态全部作废。</summary>
     private void ForgetActors()
     {
@@ -456,6 +478,11 @@ public sealed partial class MainWindow : Window, IDisposable
         _pushedIndex = null;
         _resetPending = false;
         _actorIvcs = null;
+        // 上次推送的姿势也作废：不然再进 GPose 会拿新角色的姿势和它比，误报「在 Brio 里改了骨骼」、存错修正
+        _pushed = null;
+        _brioEdited = null;
+        _brioEditCount = 0;
+        _editorEdited = false;
     }
 
     private string ActorName(int index) => _actors.FirstOrDefault(a => a.Index == index).Name ?? $"#{index}";
@@ -638,9 +665,10 @@ public sealed partial class MainWindow : Window, IDisposable
                 if (_paint is { } paint) foreach (var p in paint.People) p.Human = null;   // 之前的合并会话作废
                 _person = 0;
                 _result = null;
-                // 这张图在 3D 页保存过修正就恢复；否则用预设（手动偏移只对当前图有意义，不带过来）
+                // 这张图在 3D 页保存过修正就恢复；否则用用户上次选的预设（手动偏移只对当前图有意义，不带过来；
+                // 上一张图的修正里存的预设也不带过来）
                 var fix = Library.ReadCorrection(sha1);
-                if (fix is not null) _preset = fix.Preset;
+                _preset = fix?.Preset ?? _config.DefaultPreset;
                 _params = fix?.Params.Clone() ?? LoadParams(_preset);
                 _savedFix = fix is null ? null : FullSnapshot(fix.Preset, fix.Params);
                 _selected = null;
@@ -857,11 +885,11 @@ public sealed partial class MainWindow : Window, IDisposable
         }
         var status = _pushStatus ?? Loc.T("已应用到角色");
         _pushStatus = null;
-        var error = await _applier.ApplyAsync(_actor, pose);
+        var (error, index) = await _applier.ApplyToAsync(_actor, pose);
         if (error is null)
         {
-            _pushedIndex = (await _applier.IdentifyAsync(_actor))?.Index;
-            RememberPushed(pose);
+            _pushedIndex = index;
+            RememberPushed(pose, index);
             SetStatus(status, Green);
         }
         else SetError(error);
@@ -879,7 +907,7 @@ public sealed partial class MainWindow : Window, IDisposable
         if (_currentSignature is null || !_backups.TryGetValue(_currentSignature, out var backup)) return;
         _ = Run(async () =>
         {
-            var error = await _applier.ApplyAsync(_actor, backup);
+            var error = await _applier.ApplyAsync(_actor, backup, restored: true);
             if (error is null) SetStatus(Loc.T("已还原为第一次应用前的姿势"), Green);
             else SetError(error);
         });
@@ -939,7 +967,7 @@ public sealed partial class MainWindow : Window, IDisposable
             var preview = await TextureImages.ThumbnailPngAsync(_textures, _readback, image, 256);
             var path = BrioPoseLibrary.Save(r.Pose, Races.Suffixed(Path.GetFileNameWithoutExtension(image), r.Race?.Code ?? _raceOverride ?? _detectedRace),
                                             Library.Meta(image)?.Tags ?? [], preview, Path.GetFileName(image));
-            SetStatus(Loc.F("已存到 Brio 姿势库：{0}", Path.GetFileName(path)), Green);
+            SetStatus(Loc.F("已存到 Brio 姿势库：{0}。在 Brio 里载入时记得勾上「位置」", Path.GetFileName(path)), Green);
         });
     }
 
@@ -953,7 +981,7 @@ public sealed partial class MainWindow : Window, IDisposable
         try
         {
             if (Library.AuxCount(sha1) > 0) await Recognition.AttachAuxAsync(info.SessionId, sha1);
-            var p = Library.ReadCorrection(sha1)?.Params.Clone() ?? LoadParams(_preset);
+            var p = Library.ReadCorrection(sha1)?.Params.Clone() ?? LoadParams(_config.DefaultPreset);
             var r = await _client.RetargetAsync(info.SessionId, 0, p, null, _raceOverride ?? _detectedRace);
             var preview = await TextureImages.ThumbnailPngAsync(_textures, _readback, image, 256);
             return BrioPoseLibrary.Save(r.Pose, Races.Suffixed(Path.GetFileNameWithoutExtension(image), r.Race?.Code ?? _raceOverride ?? _detectedRace),
@@ -969,7 +997,7 @@ public sealed partial class MainWindow : Window, IDisposable
     public string? CurrentRace => _raceOverride ?? _detectedRace;
 
     /// <summary>
-    /// 转 idle 用：这张图按每个种族的骨架算出的 Brio 姿势（用这张图保存的修正，没有就用当前预设；骨长用标准骨长，只取旋转）。
+    /// 转 idle 用：这张图按每个种族的骨架算出的 Brio 姿势（用这张图保存的修正，没有就用用户上次选的预设；骨长用标准骨长，只取旋转）。
     /// 没识别过的先识别。返回 种族 → 姿势 JSON。
     /// </summary>
     public async Task<Dictionary<string, string>> PosesForRacesAsync(string image, IReadOnlyList<string> races)
@@ -978,7 +1006,7 @@ public sealed partial class MainWindow : Window, IDisposable
         try
         {
             if (Library.AuxCount(sha1) > 0) await Recognition.AttachAuxAsync(info.SessionId, sha1);
-            var p = Library.ReadCorrection(sha1)?.Params.Clone() ?? LoadParams(_preset);
+            var p = Library.ReadCorrection(sha1)?.Params.Clone() ?? LoadParams(_config.DefaultPreset);
             var poses = new Dictionary<string, string>();
             foreach (var race in races)
                 poses[race] = (await _client.RetargetAsync(info.SessionId, 0, p, null, race)).Pose;
@@ -1026,7 +1054,7 @@ public sealed partial class MainWindow : Window, IDisposable
     }
 
     /// <summary>
-    /// 把一张图直接算好应用到指定角色（不经过主窗口当前的图）：用这张图保存的修正，没有就用当前预设；挂了辅助视角就融合。
+    /// 把一张图直接算好应用到指定角色（不经过主窗口当前的图）：用这张图保存的修正，没有就用用户上次选的预设；挂了辅助视角就融合。
     /// 骨长按这个角色的游戏姿势；像换种族前残留的 Brio 姿势时先清除再算（同单人流程）。返回错误信息，成功为 null。
     /// </summary>
     public async Task<string?> ApplyToActorAsync(int actor, string image)
@@ -1036,7 +1064,7 @@ public sealed partial class MainWindow : Window, IDisposable
         {
             if (Library.AuxCount(sha1) > 0) await Recognition.AttachAuxAsync(info.SessionId, sha1);
             var fix = Library.ReadCorrection(sha1);
-            return await RetargetAndApplyAsync(actor, info.SessionId, 0, fix?.Params.Clone() ?? LoadParams(_preset));
+            return await RetargetAndApplyAsync(actor, info.SessionId, 0, fix?.Params.Clone() ?? LoadParams(_config.DefaultPreset));
         }
         finally
         {
@@ -1477,8 +1505,9 @@ public sealed partial class MainWindow : Window, IDisposable
         if (ImGui.BeginPopup("##exportMenu"))
         {
             if (ImGui.MenuItem(Loc.T("导出 .pose 文件…"))) Export();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("在 Brio 里载入时要在导入选项里勾上「位置」（Position），不然跪、坐、躺的姿势会悬空"));
             if (ImGui.MenuItem(Loc.T("存到 Brio 姿势库"), _imagePath is not null)) SaveCurrentToBrio();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.F("带预览图和标签存进 Brio 的姿势库（Brio 资料库里直接能用）", BrioPoseLibrary.Folder));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.F("带预览图和标签存进 Brio 的姿势库。\n在 Brio 里载入时要在导入选项里勾上「位置」（Position），不然跪、坐、躺的姿势会悬空", BrioPoseLibrary.Folder));
             ImGui.EndPopup();
         }
         var autoPush = _config.PushOnRelease;

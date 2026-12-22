@@ -15,7 +15,8 @@ namespace Posegraph;
 ///   GET  /camera            读取 GPose 相机参数、视图/投影矩阵、帧号（判断相机停稳用），以及 GPose 目标的世界位置与朝向
 ///   POST /camera            写入相机参数 {distance, angle[2], pan[2], roll, zoom, delimit, snap}（snap：跳过游戏的平滑过渡）
 /// </summary>
-public sealed class BridgeServer(IFramework framework, IClientState clientState, ITargetManager targetManager, BrioBridge brio, IPluginLog log) : IDisposable
+public sealed class BridgeServer(IFramework framework, IClientState clientState, ITargetManager targetManager, BrioBridge brio, PoseApplier applier,
+                                 IPluginLog log) : IDisposable
 {
     private const int FreezeSettleTicks = 5;
 
@@ -220,12 +221,12 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
 
         // 先冻结并等待几帧再导入：Brio 按导入当帧的动画姿势计算增量，
         // 若在动画播放中同帧冻结+导入，最终停住的帧与计算基准帧不同，会残留 1~2° 偏差
-        var (errorCode, error, frozen) = await framework.RunOnFrameworkThread<(int, object?, bool)>(() =>
+        var (errorCode, error, frozen, index) = await framework.RunOnFrameworkThread<(int, object?, bool, int)>(() =>
         {
-            if (!clientState.IsGPosing) return (409, new { error = Loc.T("不在 GPose 中") }, false);
+            if (!clientState.IsGPosing) return (409, new { error = Loc.T("不在 GPose 中") }, false, 0);
             var actor = ResolveActor(actorParam);
-            if (actor is null) return (404, new { error = Loc.T("找不到角色") }, false);
-            return (0, null, freeze && brio.Freeze(actor));
+            if (actor is null) return (404, new { error = Loc.T("找不到角色") }, false, 0);
+            return (0, null, freeze && brio.Freeze(actor), actor.ObjectIndex);
         });
         if (error is not null)
         {
@@ -235,14 +236,9 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
         if (frozen)
             await framework.DelayTicks(FreezeSettleTicks);
 
-        var (code, payload) = await framework.RunOnFrameworkThread<(int, object)>(() =>
-        {
-            var actor = ResolveActor(actorParam);
-            if (actor is null) return (404, new { error = Loc.T("找不到角色") });
-            var ok = brio.ApplyPose(actor, poseJson);
-            return (ok ? 200 : 500, new { ok, frozen, objectIndex = actor.ObjectIndex });
-        });
-        await WriteJson(ctx, code, payload);
+        // 和界面上「应用」同一套写法：先清掉这些骨骼上的旧增量（含 Brio 里 IK 拖过的）再写
+        var ok = await applier.WriteAsync(index, poseJson, once: !frozen);
+        await WriteJson(ctx, ok ? 200 : 500, new { ok, frozen, objectIndex = index });
     }
 
     private static Task WriteJson(HttpListenerContext ctx, int code, object payload)

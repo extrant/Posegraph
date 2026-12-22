@@ -49,6 +49,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
     private int? _actor;                     // 主角对应的游戏角色
     private readonly List<int?> _extraActors = [];   // 第 2、3… 个人对应的游戏角色
     private VideoJobStatus? _job;
+    private volatile bool _jobCancel;      // 点了「取消」：后端连不上时也能马上停
     private string _status = "";
     private Vector4 _statusColor = Grey;
     private bool _busy;
@@ -125,7 +126,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
         if (_rebuilding) return;
         var actors = _main.Actors;
         bool Exists(int? index) => index is { } i && actors.Any(x => x.Index == i);
-        if (!Exists(_actor)) _actor = Exists(_main.SelectedActor) ? _main.SelectedActor : actors.Length > 0 ? actors[0].Index : null;
+        if (!Exists(_actor)) _actor = _main.DefaultActor ?? (actors.Length > 0 ? actors[0].Index : null);
         for (var i = 0; i < _extraActors.Count; i++)
             if (!Exists(_extraActors[i]) || _extraActors[i] == _actor) _extraActors[i] = null;
         if (_player.Clip is not { } clip || _actor is null) return;
@@ -429,7 +430,8 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
     private void DrawRecognize()
     {
         var v = _video!;
-        var running = _job is { Finished: false };
+        var active = _job is { Finished: false } unfinished ? unfinished : null;   // 后台随时可能清掉 _job，这一帧都用这一份
+        var running = active is not null;
         using (ImRaii.Disabled(_busy || running))
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Search, Loc.T("找人")))
                 FindPeople(_scrub);
@@ -439,10 +441,13 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
         ImGui.SameLine();
         var ready = _chosen.Count > 0 && _actor is not null && Enumerable.Range(1, _chosen.Count - 1).All(p => ActorFor(p) is not null)
                     && _main.BackendOnline;
-        if (running)
+        if (active is not null)
         {
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Stop, Loc.T("取消")))
-                _ = _main.Client.CancelVideoJobAsync(_job!.JobId);
+            {
+                _jobCancel = true;
+                CancelOnBackend(active.JobId);
+            }
         }
         else
         {
@@ -502,7 +507,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
     private void DrawActorCombo()
     {
         var actors = _main.Actors;
-        _actor ??= _main.SelectedActor ?? (actors.Length > 0 ? actors[0].Index : null);
+        _actor ??= _main.DefaultActor ?? (actors.Length > 0 ? actors[0].Index : null);
         if (_actor is { } a && actors.All(x => x.Index != a)) _actor = actors.Length > 0 ? actors[0].Index : null;
         var label = _actor is { } cur ? actors.FirstOrDefault(x => x.Index == cur).Name ?? "?" : Loc.T("（没有角色）");
         ImGui.SetNextItemWidth(170 * ImGuiHelpers.GlobalScale);
@@ -560,6 +565,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
         var seed = Math.Clamp(_peopleTime, _start, _end);
         var name = $"{Path.GetFileNameWithoutExtension(_videoPath)} {_start:0.0}-{_end:0.0}s";
         _busy = true;
+        _jobCancel = false;
         SetStatus(Loc.T("正在开始识别…"), Yellow);
         Task.Run(async () =>
         {
@@ -573,16 +579,12 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
                 }
                 var body = chosen.Count > 1 ? await BodiesAsync(actors, chosen.Count) : (await _main.ActorBodyAsync(actor))?.Body;
                 var request = new VideoJobRequest(_start, _end, _config.VideoFps, seed, _config.VideoSmooth, [.. people]);
-                var job = await _main.Client.StartVideoJobAsync(v.VideoId, request);
+                VideoJobStatus? job = await _main.Client.StartVideoJobAsync(v.VideoId, request);
                 _job = job;
                 _busy = false;
                 SetStatus(Loc.T("识别中…（可以关掉窗口，完成后会自动载入）"), Yellow);
-                while (!job.Finished)
-                {
-                    await Task.Delay(800);
-                    _job = job = await _main.Client.VideoJobAsync(job.JobId);
-                }
-                if (job.State == "cancelled")
+                job = await WaitJobAsync(job);
+                if (job is null || job.State == "cancelled")
                 {
                     SetStatus(Loc.T("已取消"), Grey);
                     return;
@@ -605,9 +607,53 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
             {
                 SetStatus(Loc.F("识别失败：{0}", ex.Message), Yellow);
             }
-            finally { _busy = false; }
+            finally
+            {
+                // 没等到任务结束就停了（后端断开、点了取消）：不清掉的话会一直当作「识别中」，再也不能开始
+                if (_job is { Finished: false } unfinished)
+                {
+                    _job = null;
+                    CancelOnBackend(unfinished.JobId);
+                }
+                _busy = false;
+            }
         });
     }
+
+    private const int JobPollFailures = 4;   // 连续这么多次查不到进度才算断开（显卡忙时偶尔会回得慢）
+    private static readonly TimeSpan JobPollTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>等识别任务结束。和后端断开时抛异常；断开期间点了「取消」返回 null。</summary>
+    private async Task<VideoJobStatus?> WaitJobAsync(VideoJobStatus job)
+    {
+        var failures = 0;
+        while (!job.Finished)
+        {
+            await Task.Delay(800);
+            try
+            {
+                using var cts = new CancellationTokenSource(JobPollTimeout);
+                _job = job = await _main.Client.VideoJobAsync(job.JobId, cts.Token);
+                if (failures > 0) SetStatus(Loc.T("识别中…（可以关掉窗口，完成后会自动载入）"), Yellow);
+                failures = 0;
+            }
+            catch (BackendException ex) when (ex.StatusCode == 404)
+            {
+                throw new InvalidOperationException(Loc.T("后端重启过，任务没了。重新打开视频再识别"), ex);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+            {
+                if (_jobCancel) return null;
+                if (++failures >= JobPollFailures)
+                    throw new InvalidOperationException(Loc.T("和识别后端断开了。后端恢复后重新打开视频再识别"), ex);
+                SetStatus(Loc.T("暂时连不上识别后端，正在重试…"), Yellow);
+            }
+        }
+        return job;
+    }
+
+    /// <summary>让后端停掉任务；后端已经不在时不用管。</summary>
+    private void CancelOnBackend(string jobId) => _ = _main.Client.CancelVideoJobAsync(jobId).ContinueWith(t => _ = t.Exception);
 
     // ------------------------------------------------------------------ 播放
 
@@ -616,7 +662,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
         try
         {
             var clip = Clip.Load(path);
-            _actor ??= _main.SelectedActor ?? (_main.Actors.Length > 0 ? _main.Actors[0].Index : null);
+            _actor ??= _main.DefaultActor ?? (_main.Actors.Length > 0 ? _main.Actors[0].Index : null);
             FillExtraActors(clip.People.Length);
             _player.Load(clip, [_actor, .. _extraActors.Take(clip.People.Length - 1)]);
             SetStatus(Loc.F("已载入片段 {0}", clip.Name), Green);
@@ -717,6 +763,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
                                                 Loc.F("Posegraph 视频片段 {0} 第 {1:0.00} 秒", clip.Name, _player.Time));
                 SetStatus(Loc.F("已存到 {0}", path), Green);
             }
+        Tip(Loc.T("把正在显示的这一帧存成 Brio 姿势。\n在 Brio 里载入时要在导入选项里勾上「位置」（Position），不然跪、坐、躺的姿势会悬空"));
         if (ExportDance is not null)
         {
             UiText.SameLineIfFits(UiText.IconButtonWidth(Loc.T("导出舞蹈 mod…")));

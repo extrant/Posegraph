@@ -161,7 +161,23 @@ public static class PoseOps
         }),
     ];
 
-    /// <summary>这次操作改过的主骨（和 start 比局部旋转变了）对应的辅助骨重新算。start 为 null 时只算 only 里的主骨。</summary>
+    /// <summary>
+    /// 辅助骨的放大（照后端 HelperScaleRule）：弯肘、抬臂时游戏把肘、肩的辅助骨局部 Y / Z 放大撑住体积，不跟着算手肘会变扁。
+    /// Y、Z 各自 = clip(1 + 系数·特征 + 常数, 1, 上限)，以主骨的缩放为底。拉拉菲尔的肘不放大。
+    /// </summary>
+    private sealed record HelperScaleRule(string Helper, Vector3 Y, Vector3 Z, float Bias, float YMax, float ZMax, bool Elbow);
+
+    private static readonly Dictionary<string, HelperScaleRule> HelperScaleRules = new[] { ("l", 1f), ("r", -1f) }.SelectMany(s =>
+    {
+        var shoulder = new Vector3(-0.0738f * s.Item2, -0.0716f * s.Item2, 0.0209f);
+        return new HelperScaleRule[]
+        {
+            new($"n_hhiji_{s.Item1}", new Vector3(0, 0, -1f / MathF.PI), new Vector3(0, 0, -0.45f / MathF.PI), 0f, 1.8f, 1.35f, true),
+            new($"n_hkata_{s.Item1}", shoulder, shoulder, 0.0043f, 1.2f, 1.2f, false),
+        };
+    }).ToDictionary(r => r.Helper);
+
+    /// <summary>这次操作改过的主骨（和 start 比局部旋转变了）对应的辅助骨重新算（旋转、放大）。start 为 null 时只算 only 里的主骨。</summary>
     public static void FollowHelpers(EditPose? start, EditPose pose, PoseRig rig, ICollection<string>? only = null)
     {
         foreach (var rule in HelperRules)
@@ -181,7 +197,41 @@ public static class PoseOps
             var angle = Vector3.Dot(rule.Coef, features) + rule.InterceptDeg * MathF.PI / 180f;
             var axis = rule.Axis switch { 0 => Vector3.UnitX, 1 => Vector3.UnitY, _ => Vector3.UnitZ };
             pose.SetRotation(rule.Helper, pose.Rotation(parent) * rig.BindLocal(rule.Helper) * Quaternion.CreateFromAxisAngle(axis, angle));
+            if (!HelperScaleRules.TryGetValue(rule.Helper, out var grow) || (grow.Elbow && rig.Lalafell)) continue;
+            pose.SetScale(rule.Helper, pose[rule.Driver].Scale * new Vector3(
+                1f, Math.Clamp(1f + Vector3.Dot(grow.Y, features) + grow.Bias, 1f, grow.YMax), Math.Clamp(1f + Vector3.Dot(grow.Z, features) + grow.Bias, 1f, grow.ZMax)));
         }
+    }
+
+    /// <summary>
+    /// bones 里除旋转外还要连位置、缩放一起写的骨骼：根骨骼、缩放不是 1 的、相对父骨骼的位置和绑定姿势不一样的（离地高度、肘肩辅助骨的放大、
+    /// 用户在 Brio 里调过的），以及护肘骨骼（游戏动画会挪它，姿势里在绑定位置，看不出来；上级骨骼一转，旧的位移就不对了）。Brio 写缩放会带着子骨骼一起变，所以有缩放的骨骼把直接子骨骼也按现在的样子写回（加进 bones）。
+    /// 脸、头发这些分部骨架的骨骼只写旋转：它们的位置在 Brio 里有额外偏差（见 PoseEditor.CalibrateGaze）。
+    /// </summary>
+    public static HashSet<string> Carried(EditPose pose, PoseRig rig, HashSet<string> bones)
+    {
+        var carried = new HashSet<string>();
+        bool Scaled(string bone) => Vector3.DistanceSquared(pose[bone].Scale, Vector3.One) > 1e-6f;
+        bool Moved(string bone) => pose.Parent(bone) is { } parent && rig.BindOffset(bone, parent) is { } bind
+            && Vector3.DistanceSquared(Vector3.Transform(pose.Position(bone) - pose.Position(parent), Quaternion.Conjugate(pose.Rotation(parent))), bind) > 2.5e-7f;
+        foreach (var pad in new[] { "n_hijisoubi_l", "n_hijisoubi_r" })
+            for (var bone = pose.Has(pad) ? pad : null; bone is not null; bone = pose.Parent(bone))
+                if (bones.Contains(bone))
+                {
+                    bones.Add(pad);
+                    carried.Add(pad);
+                    break;
+                }
+        // 肘、肩辅助骨放大算成 1 倍时也要写：游戏动画自己会放大它们，不写就露出动画的放大
+        carried.UnionWith(HelperScaleRules.Keys.Where(b => pose.Has(b) && bones.Contains(b)));
+        foreach (var bone in bones)
+            if (bone == PoseNodes.Root || (pose.Has(bone) && !rig.Partial.Contains(bone) && (Scaled(bone) || Moved(bone)))) carried.Add(bone);
+        foreach (var child in carried.Where(pose.Has).Where(Scaled).SelectMany(pose.Children).Where(b => pose.Has(b) && !rig.Partial.Contains(b)).ToArray())
+        {
+            carried.Add(child);
+            bones.Add(child);
+        }
+        return carried;
     }
 
     // ------------------------------------------------------------------ 关节限位

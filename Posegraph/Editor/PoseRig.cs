@@ -47,7 +47,10 @@ public sealed class PoseRig(Dictionary<string, string> parents, Dictionary<strin
     /// Customize+ 这类插件在动画之后才改骨骼的缩放 / 位移 / 旋转（只改这根骨骼自己），Brio 读到的姿势里没有，
     /// 不补上的话算出来的身体、手比游戏里画出来的细、位置也偏几厘米。
     /// </summary>
-    public PoseRig WithSkinFix(Dictionary<string, Matrix4x4> fix) => new(parents, bind, partial, bindMatrices) { _skinFix = fix };
+    public PoseRig WithSkinFix(Dictionary<string, Matrix4x4> fix) => new(parents, bind, partial, bindMatrices) { _skinFix = fix, Lalafell = Lalafell };
+
+    /// <summary>拉拉菲尔的骨架（游戏动画不放大它的肘辅助骨，见 PoseOps.FollowHelpers）。</summary>
+    public bool Lalafell { get; init; }
 
     /// <summary>绑定姿势下 bone 的位置在 parent 的局部坐标里（手指根在手腕坐标里的方向之类）；没有记录时 null。</summary>
     public Vector3? BindOffset(string bone, string parent)

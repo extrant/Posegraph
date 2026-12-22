@@ -68,6 +68,15 @@ public sealed class EditPose
         RotateSubtree(bone, t.Translation, Quaternion.Normalize(Quaternion.Normalize(rotation) * Quaternion.Conjugate(t.Rotation)));
     }
 
+    /// <summary>只改 bone 自己的缩放（模型空间）；位置和子骨骼不动。</summary>
+    public void SetScale(string bone, Vector3 scale)
+    {
+        if (_bones.TryGetValue(bone, out var t)) _bones[bone] = t with { Scale = scale };
+    }
+
+    /// <summary>直接挂在 bone 下面的骨骼。</summary>
+    public IEnumerable<string> Children(string bone) => _children.TryGetValue(bone, out var kids) ? kids : [];
+
     /// <summary>bone 和它下面的所有骨骼的名字。</summary>
     public HashSet<string> Subtree(string bone)
     {
@@ -79,7 +88,7 @@ public sealed class EditPose
     /// <summary>bone 和它下面的所有骨骼，父骨骼一定排在子骨骼前面。</summary>
     public List<string> SubtreeOrdered(string bone) => _bones.ContainsKey(bone) ? Walk(bone).Where(_bones.ContainsKey).ToList() : [];
 
-    /// <summary>和 other 比，局部旋转（或平移，给了 positionBones 时）变了的骨骼加进 into。</summary>
+    /// <summary>和 other 比，局部旋转、缩放（或平移，给了 positionBones 时）变了的骨骼加进 into。</summary>
     public void CollectChanged(EditPose other, HashSet<string> into, IReadOnlySet<string>? positionBones = null)
     {
         foreach (var name in _bones.Keys)
@@ -87,7 +96,7 @@ public sealed class EditPose
             if (!other.Has(name)) continue;
             var a = LocalRotation(name);
             var b = other.LocalRotation(name);
-            if (MathF.Abs(Quaternion.Dot(a, b)) < 0.9999995f) into.Add(name);
+            if (MathF.Abs(Quaternion.Dot(a, b)) < 0.9999995f || Vector3.DistanceSquared(this[name].Scale, other[name].Scale) > 1e-6f) into.Add(name);
             else if (positionBones?.Contains(name) == true && Vector3.DistanceSquared(Position(name), other.Position(name)) > 1e-10f) into.Add(name);
         }
     }

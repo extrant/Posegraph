@@ -52,6 +52,8 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
     private bool _framing;                 // 框选脸：在图上拖出一个框
     private Vector2? _dragFrom;            // 框选起点（原图像素）
     private int? _actor;
+    private bool _actorPicked;             // 角色是用户在这一页选的：不再跟着主窗口 / GPose 目标变
+    private volatile bool _opening;        // 正在打开一张新图：打开完之前默认角色还跟着主窗口
     private ExpressionSolve? _result;
     private string? _appliedActor;         // 最近一次套上的角色名
     private readonly Lock _applyLock = new();
@@ -113,22 +115,32 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
 
     // ------------------------------------------------------------------ 角色和图片
 
+    /// <summary>选着的角色不在了，或退出了 GPose（由 Plugin 调用）：下次重新按默认选。</summary>
+    public void ForgetActor()
+    {
+        _actor = null;
+        _actorPicked = false;
+    }
+
     private void DrawSource()
     {
         var actors = _main.Actors;
-        if (_actor is { } a && actors.All(x => x.Index != a)) _actor = null;
-        _actor ??= _main.SelectedActor ?? (actors.Length > 0 ? actors[0].Index : null);
+        if (_actor is { } a && actors.All(x => x.Index != a)) ForgetActor();
+        // 没在这里选过角色：打开图之前一直跟着主窗口 / GPose 目标，打开后固定（不然切目标后调滑条会套到别人脸上）
+        if (_actor is null || (!_actorPicked && (_image is null || _opening))) _actor = _main.DefaultActor;
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(Loc.T("角色"));
         ImGui.SameLine();
         ImGui.SetNextItemWidth(160 * ImGuiHelpers.GlobalScale);
-        var label = _actor is { } cur ? actors.FirstOrDefault(x => x.Index == cur).Name ?? "?" : Loc.T("（没有角色）");
+        var label = _actor is { } cur ? actors.FirstOrDefault(x => x.Index == cur).Name ?? "?"
+                    : actors.Length > 0 ? Loc.T("（选一个角色）") : Loc.T("（没有角色）");
         using (var combo = ImRaii.Combo("##expressionActor", label))
             if (combo)
                 foreach (var (index, name) in actors)
                     if (ImGui.Selectable($"{name}##{index}", index == _actor) && index != _actor)
                     {
                         _actor = index;
+                        _actorPicked = true;
                         if (_face >= 0) RequestApply();
                     }
         Tip(_clientState.IsGPosing ? Loc.T("表情套到哪个 GPose 角色上（只改脸，身体姿势不动）") : Loc.T("进 GPose 后才能套到角色上"));
@@ -347,6 +359,7 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
     {
         var version = Interlocked.Increment(ref _loadVersion);
         _loading = true;
+        _opening = true;
         _framing = false;
         SetStatus(Loc.T("正在找脸…"), Yellow);
         try
@@ -362,6 +375,7 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
             var old = _texture;
             (_texture, _upload, _image, _imageName, _result, _sourcePath) = (texture, upload, found, name, null, path);
             old?.Dispose();
+            _opening = false;
             _face = found.Faces.Length > 0 ? 0 : -1;
             if (_restore is { } saved && found.Available)
             {
@@ -392,7 +406,7 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
         }
         finally
         {
-            if (version == _loadVersion) _loading = false;
+            if (version == _loadVersion) _loading = _opening = false;
         }
     }
 
@@ -721,9 +735,10 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
                     _applyWanted = false;
                 }
                 _applying = true;
+                var actor = _actor;
                 try
                 {
-                    await ApplyOnceAsync();
+                    await ApplyOnceAsync(actor);
                 }
                 catch (Exception ex)
                 {
@@ -731,19 +746,20 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
                 }
                 finally
                 {
+                    if (actor is { } index) await _writer.ReleaseAsync(index);   // 没套成就让动画接着播
                     _applying = false;
                 }
             }
         });
     }
 
-    private async Task ApplyOnceAsync()
+    private async Task ApplyOnceAsync(int? chosen)
     {
         if (_image is not { } image || _face < 0 || _face >= image.Faces.Length) return;
         if (!_clientState.IsGPosing) return;
-        if (_actor is not { } actor)
+        if (chosen is not { } actor)
         {
-            SetStatus(Loc.T("没有可用的角色"), Yellow);
+            SetStatus(_main.Actors.Length > 0 ? Loc.T("先在上面选一个角色") : Loc.T("没有可用的角色"), Yellow);
             return;
         }
         var face = _face;

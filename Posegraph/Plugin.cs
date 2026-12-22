@@ -40,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LightingOverlay _lightingOverlay;
     private readonly VideoWindow _video;
     private readonly ExpressionWindow _expression;
+    private readonly Faces.ExpressionWriter _expressionWriter;
     private bool _openedByGpose;
     private bool _shotRequested;
     private readonly IDataManager _data;
@@ -67,15 +68,16 @@ public sealed class Plugin : IDalamudPlugin
         _commands = commands;
         _chat = chat;
         _log = log;
+        _framework = framework;   // TryStart 端口被占时要用它排重试，必须先赋值
         _config = pi.GetPluginConfig() as Configuration ?? new Configuration();
         Loc.Apply(_config.Language, clientState, pi);
 
         var brio = new BrioBridge(pi);
-        _server = new BridgeServer(framework, clientState, targetManager, brio, log);
+        var applier = new PoseApplier(framework, clientState, targetManager, brio);
+        _server = new BridgeServer(framework, clientState, targetManager, brio, applier, log);
         if (_config.AutoStartServer)
             TryStart();
 
-        var applier = new PoseApplier(framework, clientState, targetManager, brio);
         _main = new MainWindow(_config, pi, clientState, textures, readback, dragDrop, brio, applier, _server);
         _windows.AddWindow(_main);
         _auxMenu = new AuxViewsMenu(_config, _main.Library, _main.Recognition, textures, readback, log);
@@ -131,8 +133,8 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(_video);
         _main.VideoPage = _video;
         EmbeddedPage.AddDockBackButton(_video, () => _main.ShowPage(MainWindow.Page.Video));
-        _expression = new ExpressionWindow(_config, pi, clientState, textures, readback, dragDrop, _main,
-                                           new Faces.ExpressionWriter(framework, clientState, brio, applier, log));
+        _expressionWriter = new Faces.ExpressionWriter(framework, clientState, brio, applier, log);
+        _expression = new ExpressionWindow(_config, pi, clientState, textures, readback, dragDrop, _main, _expressionWriter);
         _windows.AddWindow(_expression);
         _main.ExpressionPage = _expression;
         EmbeddedPage.AddDockBackButton(_expression, () => _main.ShowPage(MainWindow.Page.Expression));
@@ -178,7 +180,6 @@ public sealed class Plugin : IDalamudPlugin
         };
         _main.LibraryChanged = _library.Refresh;
         _dragDrop = dragDrop;
-        _framework = framework;
         GameThread.Init(framework);
         _clientState = clientState;
         _brio = brio;
@@ -273,6 +274,14 @@ public sealed class Plugin : IDalamudPlugin
         var gposing = _clientState.IsGPosing;
         if (gposing != _wasGposing)
         {
+            if (!gposing)
+            {
+                // 窗口关着时不会自己发现退出了 GPose：在这里统一清掉按角色记的状态
+                _expressionWriter.ForgetAll();
+                _expression.ForgetActor();
+                _split.ForgetActors();
+                _main.LeaveGpose();
+            }
             if (!gposing && _openedByGpose) _main.IsOpen = false;
             _openedByGpose = false;
             _autoOpenDone = false;

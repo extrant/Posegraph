@@ -299,7 +299,7 @@ public sealed partial class MainWindow
         }
         var first = paint.People[chosen[0]];
         var fix = Library.ReadCorrection(sha1);
-        if (fix is not null) _preset = fix.Preset;
+        _preset = fix?.Preset ?? _config.DefaultPreset;
         _mergeBase = fix?.Params.Clone() ?? LoadParams(_preset);
         _session = info;
         _sessionKey = key;

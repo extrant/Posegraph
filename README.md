@@ -150,7 +150,7 @@ again for the bone's own axis, a third time to unlock), and type numbers directl
 - Batch-recognize a selection; recognized images show a green check. Recognition results are cached in
   `Documents\Posegraph\Cache`.
 - *Save to the Brio pose library* writes `.pose` files with a preview image and tags to `Documents\Brio\Poses\Posegraph`,
-  where they show up in Brio's library.
+  where they show up in Brio's library (tick **Position** in the import options when loading, or kneeling, sitting and lying poses will float).
 
 Library batches are recognized one image at a time by default. With *Settings → Recognition backend → Batch recognition concurrency (experimental)*
 set to 2–8, several images in a batch share one model and run together (about 35% less time per batch on an RTX 4060 laptop, ~300 MB more VRAM);

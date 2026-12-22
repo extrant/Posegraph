@@ -4,6 +4,7 @@ namespace Posegraph.Library;
 
 /// <summary>
 /// 存到 Brio 的姿势库（文档\Brio\Poses\Posegraph）：在 Brio 资料库里能直接看到，带预览图和标签。
+/// Brio 载入姿势文件默认只导入旋转，离地高度会丢（跪、坐、躺会悬空），界面上要提示用户勾上「位置」。
 /// Brio 的 .pose 用 Author / Description / Version / Tags / Base64Image 字段显示这些信息。
 /// </summary>
 public static class BrioPoseLibrary

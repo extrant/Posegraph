@@ -15,6 +15,8 @@ public sealed class BrioBridge(IDalamudPluginInterface pi)
     private readonly GetPoseAsJson _getPoseAsJson = new(pi);
     private readonly LoadPoseFromJson _loadPoseFromJson = new(pi);
     private readonly FreezeActor _freezeActor = new(pi);
+    private readonly GetActorSpeed _getActorSpeed = new(pi);
+    private readonly SetActorSpeed _setActorSpeed = new(pi);
     private readonly ResetPose _resetPose = new(pi);
     private readonly GetModelTransform _getModelTransform = new(pi);
     private readonly SetModelTransform _setModelTransform = new(pi);
@@ -45,8 +47,36 @@ public sealed class BrioBridge(IDalamudPluginInterface pi)
     /// <summary>
     /// 冻结动画。Brio 导入姿势时会暂停并重置时间轴、导入后恢复原速度，
     /// 姿势以增量叠加在动画帧上，不冻结的话待机动画会继续播放导致姿势漂移。
+    /// 注意：Brio 停住动画后，过 4 帧会把它倒回开头，身体会跳一下；之后要按「现在的样子」改姿势的用 Hold。
     /// </summary>
-    public bool Freeze(IGameObject actor) => _freezeActor.Invoke(actor);
+    public bool Freeze(IGameObject actor)
+    {
+        Keep(actor);
+        return _freezeActor.Invoke(actor);
+    }
+
+    /// <summary>
+    /// 把动画停在当前这一帧（只改播放速度，不像 Freeze 那样倒回开头）。返回停住前的速度（0 表示本来就停着），停不住时 null。
+    /// 停住后等几帧再读姿势。
+    /// </summary>
+    public float? Hold(IGameObject actor)
+    {
+        var speed = _getActorSpeed.Invoke(actor);
+        return speed == 0f || _setActorSpeed.Invoke(actor, 0f) ? speed : null;
+    }
+
+    private readonly Dictionary<int, int> _keeps = [];
+
+    /// <summary>
+    /// 记一笔「这个角色的动画要一直停着」（套了姿势、表情，或者正在编辑），返回现在的笔数。临时停住动画的一方记下当时的笔数，
+    /// 恢复播放前再比一次：多了说明期间别处套了姿势，不能恢复，不然姿势会漂。
+    /// </summary>
+    public int Keep(IGameObject actor) => _keeps[actor.ObjectIndex] = KeepCount(actor) + 1;
+
+    public int KeepCount(IGameObject actor) => _keeps.GetValueOrDefault(actor.ObjectIndex);
+
+    /// <summary>恢复 Hold 之前的播放速度。</summary>
+    public bool SetSpeed(IGameObject actor, float speed) => _setActorSpeed.Invoke(actor, speed);
 
     /// <summary>
     /// 清除 Brio 的姿势栈（每根骨骼"目标 - 当时姿势"的增量，每帧叠加，换模型后仍按骨骼名保留）。

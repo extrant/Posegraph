@@ -88,16 +88,22 @@ public sealed class SplitWindow : Window, IDisposable, IEmbeddable
 
     public override void PostDraw() => PosegraphTheme.Pop();
 
+    /// <summary>退出 GPose：角色和图片的绑定、合并模式给每个人选的角色都作废。</summary>
+    public void ForgetActors()
+    {
+        _bindings.Clear();
+        _rowStatus.Clear();
+        _keys.Clear();
+        foreach (var p in _main.People) p.Actor = null;
+    }
+
     private void RefreshKeys()
     {
         if (_main.InGpose != _wasGposing)
         {
             // 进出 GPose：角色编号会重新分配，绑定作废
             _wasGposing = _main.InGpose;
-            _bindings.Clear();
-            _rowStatus.Clear();
-            _keys.Clear();
-            foreach (var p in _main.People) p.Actor = null;
+            ForgetActors();
         }
         if (DateTime.UtcNow - _lastKeys < TimeSpan.FromSeconds(1)) return;
         _lastKeys = DateTime.UtcNow;

@@ -807,7 +807,7 @@ public sealed class LibraryWindow : Window, IDisposable
         if (single is not null && ImGui.MenuItem(Loc.T("在资源管理器中显示"))) ShowInExplorer(single, true);
         ImGui.Separator();
         if (!expression && images.Count > 0 && ImGui.MenuItem(Loc.F("存到 Brio 姿势库（{0} 张）", images.Count))) SaveToBrio(images);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("按每张图保存的修正和当前种族算好姿势，存进 Brio 的姿势库（Brio 资料库里直接能用）"));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("按每张图保存的修正和当前种族算好姿势，存进 Brio 的姿势库。\n在 Brio 里载入时要在导入选项里勾上「位置」（Position），不然跪、坐、躺的姿势会悬空"));
         if (!expression && single is not null && File.Exists(single) && ConvertToIdle is not null)
         {
             if (ImGui.MenuItem(Loc.T("转换为 idle…"))) ConvertToIdle(single);
@@ -1084,7 +1084,7 @@ public sealed class LibraryWindow : Window, IDisposable
                     return;
                 }
             }
-            SetStatus(Loc.F("已存到 Brio 姿势库 {0} 个（{1}）", saved, BrioPoseLibrary.Folder), Green);
+            SetStatus(Loc.F("已存到 Brio 姿势库 {0} 个（{1}）。在 Brio 里载入时记得勾上「位置」", saved, BrioPoseLibrary.Folder), Green);
             _refresh = true;
         });
     }

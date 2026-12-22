@@ -247,7 +247,7 @@ Buttons at the bottom of the main window:
   A photo's EXIF focal length is used when present, otherwise the depth model estimates it from the image; close-ups and plain studio backdrops are often guessed too wide, and long-lens portraits aren't recognized as such.
   If the person looks distorted or the matched camera is too wide, pick 24 / 35 / 50 / 85 / 135mm or type one in: the photo is recognized again with it and saved in the recognition cache, so it stays next time; "Auto" switches back.
 - **Restore** (clock icon): goes back to the pose before the first apply.
-- **Export** (disk icon): export a `.pose` file, or save to the Brio pose library (with preview and tags, ready in Brio's library).
+- **Export** (disk icon): export a `.pose` file, or save to the Brio pose library (with preview and tags). When loading it in Brio, tick **Position** in the import options, or kneeling, sitting and lying poses will float.
 
 After matching, the status text at the bottom of the Recognize page shows the camera position and framing error (0.4 cm and 6.2% here):
 

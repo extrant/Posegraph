@@ -23,6 +23,9 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
 {
     private const int ResyncDelayFrames = 3;   // 写进去之后隔几帧再从 Brio 读回来（等 Brio 执行完）
     private const int UndoLimit = 100;
+    private const int IpcSettleTicks = 10;     // IPC 导入：4 帧后才写，再过 2 帧恢复动画速度
+    private const int HoldSettleTicks = 5;     // 停住动画后等几帧再读姿势
+    private const int PendingRetryTicks = 30;  // 取消时 Brio 上一次导入还没执行完，最多等多久
 
     private readonly BrioDirectPose _direct = new();
     private readonly EditorKeys _keys = new(keyState);
@@ -30,7 +33,9 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
     private readonly object _gate = new();
     private readonly ConcurrentQueue<Action<IGameObject>> _actions = new();   // 界面上的操作（撤销、镜像……），在主线程里执行
 
-    private int? _actor;
+    private int? _actor;                // 进入编辑时定下的角色（ObjectIndex），之后切换 GPose 目标也不变
+    private float _speed;               // 进入编辑前的动画速度（0：本来就停着）
+    private int _keep;                  // 进入编辑时 BrioBridge.Keep 的笔数：期间别处套了姿势就不恢复播放
     private PoseRig? _rig;
     private List<Node> _nodes = [];
     private Dictionary<string, Vector3> _tips = [];
@@ -68,12 +73,42 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
     public bool ShowAllFingers { get; set; }
 
     /// <summary>进入编辑：读角色当前姿势和骨架。返回错误信息，成功为 null。</summary>
-    public Task<string?> StartAsync(int? actor) => framework.RunOnFrameworkThread(() =>
+    public async Task<string?> StartAsync(int? actor)
+    {
+        // 先把动画停在当前这一帧：改动是叠在动画上的，动画还在播的话改好的手脚会跟着漂
+        var (error, index, speed, keep) = await framework.RunOnFrameworkThread<(string?, int, float, int)>(() =>
+        {
+            if (!clientState.IsGPosing) return (Loc.T("进 GPose 后才能在游戏里编辑"), 0, 0f, 0);
+            if (applier.Resolve(actor) is not { } a) return (Loc.T("找不到角色"), 0, 0f, 0);
+            return brio.Hold(a) is { } before ? (null, a.ObjectIndex, before, brio.Keep(a)) : (Loc.T("读不到角色的姿势（需要 Brio）"), 0, 0f, 0);
+        });
+        if (error is not null) return error;
+        if (speed != 0f) await framework.DelayTicks(HoldSettleTicks);
+        try
+        {
+            error = await framework.RunOnFrameworkThread(() => Begin(index, speed, keep));
+        }
+        catch
+        {
+            await ResumeAsync(index, speed, keep);
+            throw;
+        }
+        if (error is not null) await ResumeAsync(index, speed, keep);
+        return error;
+    }
+
+    /// <summary>恢复进入编辑前的动画速度（没有留下改动时用）。编辑期间别处给它套了姿势、表情（keep 变了）就让它继续停着。</summary>
+    private Task ResumeAsync(int? actor, float speed, int keep) => framework.RunOnFrameworkThread(() =>
+    {
+        if (speed != 0f && clientState.IsGPosing && applier.Resolve(actor) is { } a && brio.KeepCount(a) == keep) brio.SetSpeed(a, speed);
+    });
+
+    private string? Begin(int actor, float speed, int keep)
     {
         if (!clientState.IsGPosing) return Loc.T("进 GPose 后才能在游戏里编辑");
         if (applier.Resolve(actor) is not { } a) return Loc.T("找不到角色");
         if (brio.GetPose(a) is not { } json) return Loc.T("读不到角色的姿势（需要 Brio）");
-        if (ReadRig(a) is not { } rig) return Loc.T("读不到角色的骨架");
+        if (ReadRig(a, applier.Identify(actor)?.Race is "c1101" or "c1201") is not { } rig) return Loc.T("读不到角色的骨架");
         if (EditPose.Parse(json, rig.Parents) is not { } pose) return Loc.T("读不到角色的姿势（需要 Brio）");
         // Customize+ 这类插件在动画之后改骨骼（只改骨骼自己），Brio 读到的姿势里没有：按游戏渲染用的姿势逐骨补上蒙皮修正，
         // 不然手部吸附算出来的身体、手和游戏里画出来的差几厘米
@@ -86,6 +121,8 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         lock (_gate)
         {
             _actor = actor;
+            _speed = speed;
+            _keep = keep;
             _rig = rig;
             _nodes = nodes;
             _tips = PoseNodes.Tips(pose, nodes);
@@ -110,7 +147,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         }
         _direct.Invalidate();
         return null;
-    });
+    }
 
     /// <summary>
     /// 上次编辑结束时的视线：拖过视线时为两只眼球相对头部的旋转（四元数 xyzw），存进修正用（RetargetParams.Gaze）；没拖过为 null。
@@ -122,6 +159,8 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
     {
         lock (_gate)
         {
+            // 什么都没改：动画接着播
+            if (_pose is not null && _touched.Count == 0) _ = ResumeAsync(_actor, _speed, _keep);
             Gaze = _pose is { } pose && PoseNodes.Eyes.Any(_touched.Contains) && pose.Has(PoseNodes.Head)
                 ? PoseNodes.Eyes.Where(pose.Has).ToDictionary(e => e, e =>
                 {
@@ -136,17 +175,22 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         }
     }
 
-    /// <summary>取消：还原进入编辑前的姿势，退出编辑。</summary>
+    /// <summary>取消：还原进入编辑前的姿势，退出编辑。没在编辑时什么都不做（卸载插件时也会调，不能冲掉已经完成的编辑）。</summary>
     public void Cancel()
     {
         EditPose? original;
         int? actor;
+        float speed;
+        int keep;
         HashSet<string> touched;
         Dictionary<string, Quaternion> fix;
         lock (_gate)
         {
+            if (_pose is null) return;
             original = _original;
             actor = _actor;
+            speed = _speed;
+            keep = _keep;
             touched = [.. _touched];
             fix = new Dictionary<string, Quaternion>(_partialFix);
             Gaze = null;
@@ -157,13 +201,39 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             _selected = null;
             _press = null;
         }
-        if (original is null || touched.Count == 0) return;
-        _ = framework.RunOnFrameworkThread(() =>
+        _ = CancelAsync(actor, speed, keep, original, touched, fix);
+    }
+
+    private async Task CancelAsync(int? actor, float speed, int keep, EditPose? original, HashSet<string> touched,
+                                   Dictionary<string, Quaternion> fix)
+    {
+        try
         {
-            if (applier.Resolve(actor) is not { } a) return;
-            // 改过的骨骼清掉增量后按原姿势整套（位置、旋转）写回
-            if (_direct.Apply(a, original.ToJson(touched, fix), touched) is null) brio.ApplyPose(a, original.ToJson());
-        });
+            if (original is not null && touched.Count > 0)
+            {
+                var settle = ResyncDelayFrames;
+                for (var tick = 0; tick < PendingRetryTicks; tick++)
+                {
+                    // 改过的骨骼清掉增量后按原姿势整套（位置、旋转）写回；Brio 上一次的还没执行完就下一帧再写，不能丢
+                    var written = await framework.RunOnFrameworkThread<bool?>(() =>
+                    {
+                        if (!clientState.IsGPosing || applier.Resolve(actor) is not { } a) return true;
+                        var result = _direct.Apply(a, original.ToJson(touched, fix), touched);
+                        if (result is null) brio.ApplyPose(a, original.ToJson());
+                        return result;
+                    });
+                    if (written is null) settle = IpcSettleTicks;
+                    if (written is not false) break;
+                    await framework.DelayTicks(1);
+                }
+                await framework.DelayTicks(settle);
+            }
+            await ResumeAsync(actor, speed, keep);
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Posegraph editor: restoring the pose failed");
+        }
     }
 
     // ------------------------------------------------------------------ 游戏主线程
@@ -351,11 +421,18 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         var fix = raw ? null : _partialFix;
         string? full = null;
         IEnumerable<string> rotated = bones;
-        if (bones.Contains(PoseNodes.Root))
+        // 平移、转整个人的根骨骼，以及本来就带位移、缩放的骨骼：连位置、缩放一起写（写之前会清掉旧增量，只写旋转就丢了）；其余只写旋转
+        HashSet<string> carried = [];
+        lock (_gate)
+            if (_rig is { } rig)
+            {
+                carried = PoseOps.Carried(pose, rig, bones);
+                _touched.UnionWith(bones);   // 可能补了子骨骼
+            }
+        if (carried.Count > 0)
         {
-            // 平移、转整个人：根骨骼连位置一起写，其余只写旋转
-            full = pose.ToJson([PoseNodes.Root], fix);
-            rotated = bones.Where(b => b != PoseNodes.Root);
+            full = pose.ToJson(carried, fix);
+            rotated = bones.Where(b => !carried.Contains(b));
         }
         switch (_direct.Apply(actor, pose.ToJson(rotated, fix), bones, rotationOnly: true, full))
         {
@@ -500,7 +577,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
     /// 骨架：父子关系和绑定姿势（游戏 Havok 骨架：身体、脸、头发等分部骨架；分部骨架的根接到它连着的身体骨骼上，同名骨骼以身体的为准）。
     /// 必须在主线程调用。
     /// </summary>
-    private static unsafe PoseRig? ReadRig(IGameObject actor)
+    private static unsafe PoseRig? ReadRig(IGameObject actor, bool lalafell = false)
     {
         var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)actor.Address;
         var draw = (CharacterBase*)go->DrawObject;
@@ -556,6 +633,6 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
                 if (parentName is { Length: > 0 } pn && pn != name) parents[name] = pn;
             }
         }
-        return parents.Count == 0 ? null : new PoseRig(parents, bind, partial, bindMatrices);
+        return parents.Count == 0 ? null : new PoseRig(parents, bind, partial, bindMatrices) { Lalafell = lalafell };
     }
 }

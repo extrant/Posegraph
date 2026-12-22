@@ -19,8 +19,10 @@ public sealed partial class MainWindow
     private const float BrioEditMinDeg = 1f;
     private static readonly TimeSpan BrioEditPollInterval = TimeSpan.FromSeconds(2);
 
-    // 最近一次推送到角色的姿势，以及当时的参数、参考姿势、角色和会话（比较、换算都以它为准）
-    private sealed record Pushed(string Pose, RetargetParams Params, string? Reference, bool Trust, int? Actor, string Sid, int Person, string? Sha1);
+    // 最近一次推送到角色的姿势，以及当时的参数、参考姿势、角色和会话（比较、换算都以它为准）。
+    // Actor 是下拉框选的（null 是「GPose 目标」），Index、Race 是实际套到的那个角色：之后切换目标也还认得是谁
+    private sealed record Pushed(string Pose, RetargetParams Params, string? Reference, bool Trust, int? Actor, int Index, string? Race,
+                                 string Sid, int Person, string? Sha1);
 
     private Pushed? _pushed;
     private DateTime _brioPolledAt;
@@ -30,11 +32,11 @@ public sealed partial class MainWindow
     private bool _brioAbsorbing;
 
     /// <summary>推送成功后记下这份姿势（PushAsync 调用）。</summary>
-    private void RememberPushed(string pose)
+    private void RememberPushed(string pose, int index)
     {
         if (_session is not { } session) return;
         var trust = _referenceSignature is { } sig && _cleanSignatures.Contains(sig);
-        _pushed = new Pushed(pose, _params.Clone(), _reference, trust, _actor, session.SessionId, _person, _imageSha1);
+        _pushed = new Pushed(pose, _params.Clone(), _reference, trust, _actor, index, _raceOverride ?? _detectedRace, session.SessionId, _person, _imageSha1);
         _brioEdited = null;
         _brioEditCount = 0;
     }
@@ -51,7 +53,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                var now = await _applier.GetPoseAsync(pushed.Actor);
+                var now = await _applier.GetPoseAsync(pushed.Index);
                 if (now is null || _pushed != pushed) return;
                 var count = CountEdits(pushed.Pose, now);
                 _brioEdited = count > 0 ? now : null;
@@ -136,8 +138,8 @@ public sealed partial class MainWindow
         try
         {
             await Task.Delay(400);   // 等编辑器最后一下写进游戏
-            if (await _applier.GetPoseAsync(pushed.Actor) is not { } now) return;
-            var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, _raceOverride ?? _detectedRace,
+            if (await _applier.GetPoseAsync(pushed.Index) is not { } now) return;
+            var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, pushed.Race,
                                                  pushed.Trust, _useAux, now);
             var moved = r.RootOffset is { Length: 3 } offset && !offset.SequenceEqual(pushed.Params.RootOffset);
             if (r.Changed.Length == 0 && !moved && gaze is null)
@@ -187,7 +189,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, _raceOverride ?? _detectedRace,
+                var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, pushed.Race,
                                                      pushed.Trust, _useAux, edited);
                 if (r.Changed.Length == 0)
                 {

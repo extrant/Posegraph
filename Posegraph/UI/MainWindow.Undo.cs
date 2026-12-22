@@ -14,9 +14,12 @@ public sealed partial class MainWindow
     private const int MaxParamHistory = 60;
     private const int ParamSettleFrames = 10;   // 换图 / 换人后等这么多帧再开始记（参数可能在后台线程里刚换上）
 
-    private readonly Stack<(string Preset, RetargetParams Params)> _paramUndo = new();
-    private readonly Stack<(string Preset, RetargetParams Params)> _paramRedo = new();
-    private (string Preset, RetargetParams Params)? _paramCommitted;
+    // Default：当时「新图片用的预设」。换预设会一起改它，撤销时也要一起退回去
+    private readonly record struct ParamStep(string Preset, RetargetParams Params, string Default);
+
+    private readonly Stack<ParamStep> _paramUndo = new();
+    private readonly Stack<ParamStep> _paramRedo = new();
+    private ParamStep? _paramCommitted;
     private string? _paramCommittedSnapshot;
     private (string? Key, int Person, bool Merge)? _paramContext;
     private int _paramSettle;
@@ -48,11 +51,13 @@ public sealed partial class MainWindow
 
     private void CommitParams()
     {
-        _paramCommitted = (_preset, _params.Clone());
+        _paramCommitted = CurrentStep();
         _paramCommittedSnapshot = FullSnapshot(_preset, _params);
     }
 
-    private static void PushParams(Stack<(string, RetargetParams)> stack, (string, RetargetParams) item)
+    private ParamStep CurrentStep() => new(_preset, _params.Clone(), _config.DefaultPreset);
+
+    private static void PushParams(Stack<ParamStep> stack, ParamStep item)
     {
         stack.Push(item);
         if (stack.Count <= MaxParamHistory) return;
@@ -65,11 +70,16 @@ public sealed partial class MainWindow
 
     private void RedoParams() => StepParams(_paramRedo, _paramUndo, Loc.T("已重做"));
 
-    private void StepParams(Stack<(string Preset, RetargetParams Params)> from, Stack<(string, RetargetParams)> to, string done)
+    private void StepParams(Stack<ParamStep> from, Stack<ParamStep> to, string done)
     {
         if (from.Count == 0 || _session is null) return;
-        PushParams(to, (_preset, _params.Clone()));
-        var (preset, p) = from.Pop();
+        PushParams(to, CurrentStep());
+        var (preset, p, defaultPreset) = from.Pop();
+        if (_config.DefaultPreset != defaultPreset)
+        {
+            _config.DefaultPreset = defaultPreset;
+            _pi.SavePluginConfig(_config);
+        }
         _preset = preset;
         _params = p.Clone();
         CommitParams();
