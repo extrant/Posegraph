@@ -162,11 +162,25 @@ def check(rt: RetargetResult, race: str = DEFAULT_RACE) -> tuple[list[dict], dic
     return warnings, severity
 
 
+SMALL_HAND_PX = 26.0   # 手（腕到中指）在原图上不到这么多像素：手部模型不用它，手腕朝向只是身体模型的粗估
+
+
+def _hand_pixels(human: dict) -> dict[str, float]:
+    """两只手（腕 → 中指末节）在原图上的长度，按骨长算，不受手的朝向影响。"""
+    names = load_mhr_rest()[0]
+    X = np.asarray(human["joint_coords"], float) + np.asarray(human["cam_t"], float).reshape(1, 3)
+    f, out = float(np.ravel(human["focal_length"])[0]), {}
+    for s in "lr":
+        ids = [names.index(f"{s}_{n}") for n in ("wrist", "middle1", "middle2", "middle3")]
+        out[s] = float(np.linalg.norm(np.diff(X[ids], axis=0), axis=1).sum() * f / max(X[ids[0], 2], 0.05))
+    return out
+
+
 TILT_HINT_DEG = (30.0, 70.0)   # 没找到地面时，躯干朝镜头方向倾这么多才提示；再大多半是真的躺着、趴着
 
 
 def hints(human: dict, rt: RetargetResult, params: RetargetParams, limbs: bool = True) -> list[dict]:
-    """照片本身看不出来、只能靠猜的地方（不是关节角度问题）。kind：hidden 肢体被挡住 / out 肢体不在画面里 / tilt 可能没扶正。
+    """照片本身看不出来、只能靠猜的地方（不是关节角度问题）。kind：hidden 肢体被挡住 / out 肢体不在画面里 / small 手太小 / tilt 可能没扶正。
     tilt 带 pitch：把整体旋转的俯仰设成这么多度，躯干就回到竖直。level 为 note 的只是说明，界面不计数。"""
     from .depth import HIDDEN, LIMBS, OUT_OF_FRAME
 
@@ -184,6 +198,10 @@ def hints(human: dict, rt: RetargetResult, params: RetargetParams, limbs: bool =
         away = [n for n, s in zip(LIMBS, state) if s == OUT_OF_FRAME]
         if away:
             out.append(item(bone[away[0]], "note", "out", tr("不在画面里、姿势是猜的：{limbs}", limbs=tr("、").join(tr(label[n]) for n in away))))
+        seen = [n for n, s in zip(LIMBS[:2], state[:2]) if s not in (HIDDEN, OUT_OF_FRAME)]
+        pixels = _hand_pixels(human) if seen else {}
+        if seen and max(pixels[n[0]] for n in seen) < SMALL_HAND_PX:
+            out.append(item(f"j_te_{seen[0][0]}", "note", "small", tr("手在照片里太小，手的朝向可能不准。有更大的原图就换原图")))
     # 有地面就按地面扶正过；站姿校正起作用了、或者用户自己转过，也不用提示
     upright = rt.upright_rotation is not None and R.from_quat(rt.upright_rotation).magnitude() > np.radians(1)
     floor = human.get("floor")

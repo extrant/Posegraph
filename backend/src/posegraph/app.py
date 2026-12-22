@@ -404,7 +404,8 @@ def _estimate_with_depth(rgb: np.ndarray, bboxes: np.ndarray, person_masks: np.n
     if plane is not None:
         n, d = plane[0], plane[1] * metric
         lows = [float(((np.asarray(h.extra["vertices"]) + np.asarray(h.cam_t).reshape(1, 3)) @ n).min() + d) for h in result.humans]
-        floor = np.r_[n, d, float(max(lows) < depth.ON_FLOOR)].astype(np.float32)
+        on_floor = len(feet) >= 2 and max(lows) < depth.ON_FLOOR   # 脚不在画面里：地面只用来扶正，脚的高低是猜的，不拿来对齐
+        floor = np.r_[n, d, float(on_floor)].astype(np.float32)
         for h in result.humans:
             h.extra["floor"] = floor
     try:   # 哪条胳膊 / 腿看不见，只给提示用：出错不影响识别

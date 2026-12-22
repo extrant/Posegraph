@@ -60,5 +60,25 @@ class FloorTests(unittest.TestCase):
         leaning = np.cross(up, [1.0, 0, 0]) * 0.8 + up * 0.2
         self.assertIsNone(depth.find_floor(photo, no_people, feet, [leaning], [standing]))
 
+    def test_feet_out_of_frame_needs_a_large_plane_and_an_upright_person(self):
+        photo, is_floor = room(35)
+        nobody = np.zeros((1, *is_floor.shape), bool)
+        up = np.array([0.0, -np.cos(np.radians(35)), -np.sin(np.radians(35))])
+        ys, xs = np.nonzero(is_floor)
+        foot = photo.points[ys[len(ys) // 2], xs[len(ys) // 2]]
+        side = np.array([1.0, 0, 0])
+        body = lambda low, high, t=up: foot + up * low + t * np.linspace(0, high - low, 50)[:, None]
+        found = depth.find_floor(photo, nobody, [], [up], [body(-0.3, 1.5)])
+        self.assertIsNotNone(found)
+        self.assertGreater(float(found[0] @ up), 0.99)
+        self.assertIsNone(depth.find_floor(photo, nobody, [], [up], [body(-1.2, 0.5)]))      # 头离地太低、脚陷太深：不是脚下的地
+        tilted = up * np.cos(np.radians(25)) + side * np.sin(np.radians(25))
+        self.assertIsNone(depth.find_floor(photo, nobody, [], [tilted], [body(-0.1, 1.5)]))  # 扶正后人还是歪的
+        self.assertIsNone(depth.find_floor(photo, nobody, [], [up, tilted], [body(-0.1, 1.5)] * 2))   # 两个人都要直
+        few = np.zeros_like(nobody)
+        few[0][is_floor & (np.cumsum(is_floor).reshape(is_floor.shape) > 0.1 * is_floor.size)] = True
+        self.assertIsNone(depth.find_floor(photo, few, [], [up], [body(-0.3, 1.5)]))          # 只有一小块
+
+
 if __name__ == "__main__":
     unittest.main()

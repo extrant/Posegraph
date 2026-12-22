@@ -71,6 +71,15 @@ def _session(kind: str):
 
 ANIME_SURE = 0.5   # 照片模型已经找到人时，插画模型的框要过这个分数才算数
 
+# 只找到一个人时再细看一遍：两个人紧贴着（拥抱、接吻、一前一后），第二个人的框和第一个重叠多、分数低，平时会被去掉，
+# 然后整张图当一个人识别，肢体混成一个。放宽重叠，剩下的弱框里大小和第一个差不多的就算第二个人
+# （47 张测试图：漏掉第二个人的 3 张都补上了，31 张单人图没有一张多出人）
+CLOSE_IOU = 0.65
+CLOSE_SCORE = (0.25, 0.5)   # 弱框的分数：重叠不到 NMS_IOU 的过前者就行，重叠更多的要过后者（多半是同一个人框了两次）
+CLOSE_AREA = (0.2, 1.5)     # 弱框面积 / 第一个框面积
+# 同一个人被框了两次：小框（脸和肩）几乎整个在大框里、头顶齐、左右也居中，只留大的
+TWICE_INSIDE, TWICE_TOP, TWICE_SIDE = 0.95, 0.03, 0.15
+
 
 def unload() -> None:
     """释放检测模型（与姿势模型一起按释放策略卸载）。"""
@@ -106,13 +115,48 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, iou: float) -> list[int]:
     return keep
 
 
-def _detect(rgb: np.ndarray, kind: str) -> list[dict]:
+def _overlap(a, b) -> tuple[float, float]:
+    """(交集 / 并集, 交集 / 小框面积)。"""
+    inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    sa, sb = ((x[2] - x[0]) * (x[3] - x[1]) for x in (a, b))
+    return inter / (sa + sb - inter + 1e-9), inter / (min(sa, sb) + 1e-9)
+
+
+def _drop_twice(people: list[dict]) -> list[dict]:
+    """去掉同一个人的第二个框（只框了脸和肩的小框）。"""
+    def inside(small, big) -> bool:
+        a, b = small["bbox"], big["bbox"]
+        w, h = b[2] - b[0], b[3] - b[1]
+        return ((a[2] - a[0]) * (a[3] - a[1]) < w * h and _overlap(a, b)[1] >= TWICE_INSIDE and abs(a[1] - b[1]) <= TWICE_TOP * h
+                and abs(a[0] + a[2] - b[0] - b[2]) / 2 <= TWICE_SIDE * w)
+
+    return [p for p in people if not any(q is not p and inside(p, q) for q in people)]
+
+
+def _second_person(rgb: np.ndarray, first: dict, kinds) -> dict | None:
+    """只找到一个人时，找紧贴着的第二个人（见 CLOSE_*）；先看插画模型，它对贴在一起的人分得开。"""
+    x1, y1, x2, y2 = first["bbox"]
+    size = (x2 - x1) * (y2 - y1)
+    for kind in kinds:
+        near = []
+        for p in _detect(rgb, kind, CLOSE_IOU, CLOSE_SCORE[0]):
+            b = p["bbox"]
+            area = (b[2] - b[0]) * (b[3] - b[1]) / size
+            iou = _overlap(b, first["bbox"])[0]
+            if CLOSE_AREA[0] <= area <= CLOSE_AREA[1] and (iou <= NMS_IOU or iou <= CLOSE_IOU and p["score"] >= CLOSE_SCORE[1]):
+                near.append(p)
+        if near:
+            return max(near, key=lambda p: p["score"])
+    return None
+
+
+def _detect(rgb: np.ndarray, kind: str, iou: float = NMS_IOU, threshold: float | None = None) -> list[dict]:
     spec = DETECTORS[kind]
     session = _session(kind)
     x, r, left, top = _letterbox(rgb)
     out = session.run(None, {session.get_inputs()[0].name: x})[0][0]   # (4 + 类别数, 候选数)
     scores = out[4 + spec.person_class]
-    keep = scores >= spec.threshold
+    keep = scores >= (spec.threshold if threshold is None else threshold)
     cx, cy, bw, bh = out[:4, keep]
     h, w = rgb.shape[:2]
     boxes = np.stack([(cx - bw / 2 - left) / r, (cy - bh / 2 - top) / r,
@@ -120,7 +164,7 @@ def _detect(rgb: np.ndarray, kind: str) -> list[dict]:
     boxes = np.clip(boxes, 0, [w, h, w, h])
     scores = scores[keep]
     people = []
-    for i in _nms(boxes, scores, NMS_IOU):
+    for i in _nms(boxes, scores, iou):
         b = boxes[i]
         if min(b[2] - b[0], b[3] - b[1]) >= MIN_SIDE:
             people.append({"bbox": [round(float(v), 1) for v in b], "score": round(float(scores[i]), 3), "source": kind})
@@ -143,5 +187,9 @@ def detect(rgb: np.ndarray, kind: str = "auto") -> dict:
             used, people = "anime", drawn
         elif len(sure) > len(people):
             used, people = "anime", sure
+    people = _drop_twice(people)
+    if kind == "auto" and len(people) == 1:
+        if other := _second_person(rgb, people[0], [k for k in ("anime", "photo") if available()[k]]):
+            people.append(other)
     people.sort(key=lambda p: (p["bbox"][0] + p["bbox"][2]) / 2)
     return {"people": people, "kind": used, "elapsedMs": round((time.perf_counter() - t0) * 1000, 1)}

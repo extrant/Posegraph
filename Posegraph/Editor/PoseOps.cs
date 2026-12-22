@@ -195,6 +195,7 @@ public static class PoseOps
             var rotvec = sin > 1e-6f ? new Vector3(swing.X, swing.Y, swing.Z) / sin * swingAngle : Vector3.Zero;
             var features = new Vector3(twist, rotvec.Y, rotvec.Z);
             var angle = Vector3.Dot(rule.Coef, features) + rule.InterceptDeg * MathF.PI / 180f;
+            if (rule.Helper.StartsWith("n_hkata_", StringComparison.Ordinal)) angle += ShoulderHelper.Extra(deviation, rule.Helper[^1] == 'l');
             var axis = rule.Axis switch { 0 => Vector3.UnitX, 1 => Vector3.UnitY, _ => Vector3.UnitZ };
             pose.SetRotation(rule.Helper, pose.Rotation(parent) * rig.BindLocal(rule.Helper) * Quaternion.CreateFromAxisAngle(axis, angle));
             if (!HelperScaleRules.TryGetValue(rule.Helper, out var grow) || (grow.Elbow && rig.Lalafell)) continue;

@@ -274,6 +274,22 @@ def _split_hands(output: Dict, n: int) -> tuple[Dict, Dict]:
     return left, right
 
 
+# 手部模型的结果按「可信程度」渐变地合进来：四条标准各给 0~1，取最小的。上游是到了门槛就全用 / 全不用，
+# 同一只手稍微缩放、压缩一下就在两种结果之间跳。和身体结果差 60° 以上的，几乎都是手插在兜里、被挡住、根本不在那里，
+# 手部模型在乱猜。按游戏里 24 张知道真实姿势的截图定的：差 20° 以内手部模型更准（误差 10° 对 18°），20~60° 两个折中最准，
+# 60° 以上手部模型平均错 100° 以上
+WRIST_ANGLE = (20.0, 60.0)   # 手腕：和身体模型的手腕差多少度，前者以内全信，后者以外不信（上游门槛约 80°）
+FINGER_ANGLE = (40.0, 65.0)  # 手指、手腕位置的提示：手腕差得不多时手指还是手部模型的好
+HAND_SIZE = (48.0, 80.0)     # 手部裁图边长（原图像素；上游 64）
+HAND_INSIDE = (0.45, 0.55)   # 关键点离裁图中心最远的（0.5 = 图边）
+WRIST_SHIFT = (0.18, 0.32)   # 两个模型的手腕在图上差多远（按裁图边长；上游 0.25）
+
+
+def _trust(value, full: float, none: float):
+    """full 处为 1、none 处为 0，中间线性。"""
+    return ((value - none) / (full - none)).clamp(0.0, 1.0)
+
+
 def _run_inference(self, img, batch: Dict, inference_type: str = "full", transform_hand: Any = None,
                    thresh_wrist_angle=1.4):
     """同上游 SAM3DBody.run_inference（full 模式），区别：左右手合成一批；关键点提示可跳过 / 只出最终结果；
@@ -325,17 +341,17 @@ def _run_inference(self, img, batch: Dict, inference_type: str = "full", transfo
     batch_lhand["bbox_center"][:, :, 0] = width - batch_lhand["bbox_center"][:, :, 0] - 1
     rh = rhand_output["mhr_hand"]
 
-    # 3. 判断手部结果能不能用（四条标准同上游）
+    # 3. 判断手部结果有多可信（四条标准同上游，门槛改成渐变）
     lowarm_idx = torch.tensor([76, 40], device=device)
     twist_idx = torch.tensor([77, 41], device=device)
     wrist_zero = pose_output["mhr"]["joint_global_rots"][:, lowarm_idx] @ self.head_pose.joint_rotation[twist_idx]
     pred_wrist = torch.stack([lh["joint_global_rots"][:, 78], rh["joint_global_rots"][:, 42]], dim=1)
     fused_local = torch.einsum("kabc,kabd->kadc", pred_wrist, wrist_zero)
-    angle_ok = meta.rotation_angle_difference(ori_local_wrist_rotmat, fused_local) < thresh_wrist_angle
-    size_ok = torch.stack([(batch_lhand["bbox_scale"].flatten(0, 1) > 64).all(dim=1),
-                           (batch_rhand["bbox_scale"].flatten(0, 1) > 64).all(dim=1)], dim=1)
-    inside_ok = torch.stack([lh["pred_keypoints_2d_cropped"].abs().amax(dim=(1, 2)) < 0.5,
-                             rh["pred_keypoints_2d_cropped"].abs().amax(dim=(1, 2)) < 0.5], dim=1)
+    wrist_trust = lambda fused, limits: _trust(torch.rad2deg(meta.rotation_angle_difference(ori_local_wrist_rotmat, fused)), *limits)
+    size_trust = _trust(torch.stack([batch_lhand["bbox_scale"].flatten(0, 1).amin(dim=1),
+                                     batch_rhand["bbox_scale"].flatten(0, 1).amin(dim=1)], dim=1), HAND_SIZE[1], HAND_SIZE[0])
+    inside_trust = _trust(torch.stack([lh["pred_keypoints_2d_cropped"].abs().amax(dim=(1, 2)),
+                                       rh["pred_keypoints_2d_cropped"].abs().amax(dim=(1, 2))], dim=1), *HAND_INSIDE)
     r_wrist, l_wrist = 41, 62
     right_full = rh["pred_keypoints_2d"][:, [r_wrist]].clone()
     left_full = lh["pred_keypoints_2d"][:, [r_wrist]].clone()
@@ -343,8 +359,8 @@ def _run_inference(self, img, batch: Dict, inference_type: str = "full", transfo
     body_kps = pose_output["mhr"]["pred_keypoints_2d"]
     right_dist = (right_full - body_kps[:, [r_wrist]]).flatten(0, 1).norm(dim=-1) / batch_lhand["bbox_scale"].flatten(0, 1)[:, 0]
     left_dist = (left_full - body_kps[:, [l_wrist]]).flatten(0, 1).norm(dim=-1) / batch_rhand["bbox_scale"].flatten(0, 1)[:, 0]
-    wrist_ok = torch.stack([left_dist < 0.25, right_dist < 0.25], dim=1)
-    hand_valid_mask = angle_ok & size_ok & inside_ok & wrist_ok
+    hand_trust = torch.minimum(torch.minimum(size_trust, inside_trust), _trust(torch.stack([left_dist, right_dist], dim=1), *WRIST_SHIFT))
+    hand_valid_mask = torch.minimum(hand_trust, wrist_trust(fused_local, FINGER_ANGLE)) > 0.5   # 提示点只能给或不给
 
     # 关键点提示：手部结果的手腕 + 身体的肘作为提示，身体解码器再跑一次
     if opts.keypoint_prompt:
@@ -378,7 +394,7 @@ def _run_inference(self, img, batch: Dict, inference_type: str = "full", transfo
             finally:
                 self.decoder._pg_layers = saved
 
-    # 4. 把手部结果合进来（同上游）
+    # 4. 把手部结果合进来（上游按门槛全用 / 全不用，这里按 trust 渐变）
     updated_hand_pose = torch.cat([lh["hand"][:, :54], rh["hand"][:, 54:]], dim=1)
     updated_scale = pose_output["mhr"]["scale"].clone()
     updated_scale[:, 9] = lh["scale"][:, 9]
@@ -395,24 +411,25 @@ def _run_inference(self, img, batch: Dict, inference_type: str = "full", transfo
     )[1]
     wrist_zero = joint_rotations[:, lowarm_idx] @ self.head_pose.joint_rotation[twist_idx]
     fused_local = torch.einsum("kabc,kabd->kadc", pred_wrist, wrist_zero)
-    wrist_xzy = meta.fix_wrist_euler(roma.rotmat_to_euler("XZY", fused_local))
-    valid_angle = ((meta.rotation_angle_difference(ori_local_wrist_rotmat, fused_local) < thresh_wrist_angle)
-                   & hand_valid_mask).unsqueeze(-1)
+    wrist_part = torch.minimum(hand_trust, wrist_trust(fused_local, WRIST_ANGLE)).unsqueeze(-1)      # [人, 左 / 右, 1]
+    trust = torch.minimum(hand_trust, wrist_trust(fused_local, FINGER_ANGLE))      # [人, 左 / 右]：手指、手的大小
     mhr = pose_output["mhr"]
     body_pose = mhr["body_pose"][:, [41, 43, 42, 31, 33, 32]].unflatten(1, (2, 3))
-    mhr["body_pose"][:, [41, 43, 42, 31, 33, 32]] = torch.where(valid_angle, wrist_xzy, body_pose).flatten(1, 2)
-    mhr["hand"] = torch.where(valid_angle, updated_hand_pose.unflatten(1, (2, 54)), mhr["hand"].unflatten(1, (2, 54))).flatten(1, 2)
+    body_wrist = roma.euler_to_rotmat("XZY", body_pose)
+    turn = roma.rotmat_to_rotvec(body_wrist.transpose(-2, -1) @ fused_local)
+    wrist_xzy = meta.fix_wrist_euler(roma.rotmat_to_euler("XZY", body_wrist @ roma.rotvec_to_rotmat(turn * wrist_part)))
+    mhr["body_pose"][:, [41, 43, 42, 31, 33, 32]] = torch.where(wrist_part > 0, wrist_xzy, body_pose).flatten(1, 2)
+    body_hand = mhr["hand"].unflatten(1, (2, 54))
+    mhr["hand"] = (body_hand + (updated_hand_pose.unflatten(1, (2, 54)) - body_hand) * trust.unsqueeze(-1)).flatten(1, 2)
     hand_scale = torch.stack([mhr["scale"][:, 9], mhr["scale"][:, 8]], dim=1)
-    masked = torch.where(valid_angle.squeeze(-1), torch.stack([updated_scale[:, 9], updated_scale[:, 8]], dim=1), hand_scale)
+    masked = hand_scale + (torch.stack([updated_scale[:, 9], updated_scale[:, 8]], dim=1) - hand_scale) * trust
     mhr["scale"][:, 9] = masked[:, 0]
     mhr["scale"][:, 8] = masked[:, 1]
-    va = valid_angle.squeeze(-1)
-    any_valid = va.sum(dim=1, keepdim=True) > 0
-    denom = va.sum(dim=1, keepdim=True) + 1e-8
-    mhr["scale"][:, 18:] = torch.where(any_valid, (lh["scale"][:, 18:] * va[:, [0]] + rh["scale"][:, 18:] * va[:, [1]]) / denom,
-                                       mhr["scale"][:, 18:])
-    mhr["shape"][:, 40:] = torch.where(any_valid, (lh["shape"][:, 40:] * va[:, [0]] + rh["shape"][:, 40:] * va[:, [1]]) / denom,
-                                       mhr["shape"][:, 40:])
+    part = trust.amax(dim=1, keepdim=True)
+    denom = trust.sum(dim=1, keepdim=True) + 1e-8
+    both = lambda base, left, right: base + ((left * trust[:, [0]] + right * trust[:, [1]]) / denom - base) * part
+    mhr["scale"][:, 18:] = both(mhr["scale"][:, 18:], lh["scale"][:, 18:], rh["scale"][:, 18:])
+    mhr["shape"][:, 40:] = both(mhr["shape"][:, 40:], lh["shape"][:, 40:], rh["shape"][:, 40:])
 
     # 5. 用最终参数重跑 MHR、投影回 2D（同上游）
     with torch.no_grad():

@@ -23,6 +23,11 @@ FLOOR_WORSE_DEG = (30.0, 15.0)   # 按这块面扶正后躯干斜过 30°、而�
 FLOOR_BODY_HEIGHT = 0.8     # 人要「立」在面上：身体最高处离这块面至少这么高（米；深蹲约 0.9m、坐地上也有 0.9m 左右，
                             # 背景布、墙、飞扑时脚边的树丛只有 0.2~0.7m）
 FLOOR_MIN_SHARE = 0.015     # 地面至少占这么多像素（低分辨率深度图里地面会缩小；有身体高度、躯干检查兜着，可以放宽）
+# 脚不在画面里时没法用脚确认，条件严得多：大片的面、按它扶正后每个人都基本是直的、头离地够高、猜出来的脚也离它不远。
+# 游戏里 15 张知道镜头角度的半身截图全部找对（地面差 0~3°），47 张照片和插画没有一张误认
+BLIND_MIN_SHARE = 0.15
+BLIND_MAX_TORSO_DEG = 12.0
+BLIND_BODY = (1.0, 0.75)    # 身体最高处至少高出这么多；最低处最多陷下去这么多（米）
 ON_FLOOR = 0.15             # 每个人身体最低处离地面不到这么多（米）算「在地上」
 # MoGe 的分辨率（ViT 块数，模型默认最高 3600）。2026-10-29 用 30 张单人照对比 3600 / 1500 / 1200：
 # 1200 块时找到的地面和 3600 完全一样，视场角差中位 1.5°、人离镜头的距离差中位 2.7%、关节角度差中位 0.7°；
@@ -327,15 +332,16 @@ def find_floor(photo: PhotoDepth, people: np.ndarray, feet: list[tuple[int, int]
     俯拍时地面的法线会朝镜头倒过来很多，墙反而更像「朝上」，只看朝向会把墙当成地面。
     再要求人是「立」在这块面上的：按它当地面时躯干离「上」不超过 FLOOR_MAX_TORSO_DEG，身体最高处离它至少
     FLOOR_BODY_HEIGHT（影棚的背景布弯到地上、人贴墙站时，脚边也有一块离脚很近的面，但人是靠在它前面、不是站在它上面）。
-    看不见脚（半身照、特写）时不找：2026-10-29 用 30 张单人照对比，那时找到的「地面」都是背景墙、衣服、船舷，
-    会把人扳歪 17~68°。
+    看不见脚（半身照、特写）时很容易把背景墙、衣服、船舷当成地面，把人扳歪 17~68°（2026-10-29 用 30 张单人照对比），
+    所以只认 BLIND_* 那几条都满足的面，而且要给 torsos 和 bodies。
     feet：脚（踝 / 脚跟 / 脚尖）在深度图上的像素；torsos：每个人躯干（髋 → 肩）的方向（相机系）；
     bodies：每个人的网格顶点（相机系，和深度图同一尺度），给了才检查身体高度；scale：深度图 → 识别模型的米（depth_scale），
     身体高度按识别模型的尺度量（人的大小它估得准，深度图的绝对尺度每张图偏差不同）。
     """
     P = photo.points
     foot = np.array([P[y, x] for x, y in (feet or []) if photo.valid[y, x] and np.isfinite(P[y, x]).all()])
-    if len(foot) < 2:
+    blind = len(foot) < 2
+    if blind and not (torsos and bodies):
         return None
     valid = photo.valid & ~people.any(0) & np.isfinite(P).all(-1)
     pts = P[valid]
@@ -347,8 +353,16 @@ def find_floor(photo: PhotoDepth, people: np.ndarray, feet: list[tuple[int, int]
     total = P.shape[0] * P.shape[1]
     best = None
     for n, d, k in _planes(sample, up, 4, iters, tol, rng):
-        dist = float(np.min(np.abs(foot @ n + d)))   # 离得最近的脚点（通常是脚尖）；踝、脚跟的点常落在裤腿上，离地二三十厘米
         share = k / len(sample) * len(pts) / total
+        if blind:
+            heights = [(b @ n + d) * scale for b in bodies]
+            lean = max(float(np.degrees(np.arccos(np.clip(t @ n / (np.linalg.norm(t) + 1e-9), -1, 1)))) for t in torsos)
+            if share >= BLIND_MIN_SHARE and lean <= BLIND_MAX_TORSO_DEG \
+                    and min(float(np.percentile(h, 99)) for h in heights) >= BLIND_BODY[0] \
+                    and min(float(h.min()) for h in heights) >= -BLIND_BODY[1] and (best is None or share > best[0]):
+                best = (share, n, d)
+            continue
+        dist = float(np.min(np.abs(foot @ n + d)))   # 离得最近的脚点（通常是脚尖）；踝、脚跟的点常落在裤腿上，离地二三十厘米
         tilt = float(np.mean([np.degrees(np.arccos(np.clip(t @ n / (np.linalg.norm(t) + 1e-9), -1, 1))) for t in torsos])) if torsos else 0.0
         level = float(np.mean([np.degrees(np.arccos(np.clip(t @ up / (np.linalg.norm(t) + 1e-9), -1, 1))) for t in torsos])) if torsos else 0.0
         if tilt > FLOOR_WORSE_DEG[0] and tilt > level + FLOOR_WORSE_DEG[1]:

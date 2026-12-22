@@ -125,8 +125,8 @@ def _side_rules(s: str, mirror: float, knee: tuple[float, float] = KNEE) -> list
         HelperRule(f"n_hijisoubi_{s}", f"j_ude_b_{s}", 2, (0, 0, -0.495)),
         # 腕：前臂末端分担手腕扭转的一半（R² 0.99，各种族相同）
         HelperRule(f"n_hte_{s}", f"j_te_{s}", 0, (0.5, 0, 0)),
-        # 肩：分担上臂扭转约一半，并随抬臂方向反扭（抬手动作 R² 0.91~0.93，左右镜像；
-        # 跪坐类大幅摆臂时误差可达 30~60°，驱动关系更复杂，待查）
+        # 肩：分担上臂扭转约一半，并随抬臂方向反扭（左右镜像）。实际是上臂转动的非线性函数（姿势相近时角度只差 0.4°），
+        # 线性规则中位差 6.7°、95% 在 24° 以内，所以再加 _shoulder_extra 的修正（留一段录像不参加拟合时：1.3°、9°）
         HelperRule(f"n_hkata_{s}", f"j_ude_a_{s}", 0, (-0.47, -0.45, 0.18 * mirror), 10.3 * mirror),
         HelperRule(f"j_asi_b_{s}", f"j_asi_c_{s}", 2, (0, 0, knee[0]), base=f"j_asi_a_{s}", cubic=(0, 0, knee[1])),
     ]
@@ -138,6 +138,22 @@ HELPER_RULES_LALAFELL: list[HelperRule] = _side_rules("l", 1.0, KNEE_LALAFELL) +
 
 def _is_lalafell(race: str) -> bool:
     return race in ("c1101", "c1201")
+
+
+@cache
+def _shoulder_table() -> tuple[np.ndarray, np.ndarray, float]:
+    d = json.loads((DATA_DIR / "shoulder_helper.json").read_text(encoding="utf-8"))
+    rows = np.asarray(d["centers"], float)
+    return rows[:, :4], rows[:, 4], float(d["width"])
+
+
+def _shoulder_extra(dev: R, side: str) -> float:
+    """肩辅助骨在线性规则之外要加的角度（弧度）：按上臂的转动和表里各中心的夹角加权（data/shoulder_helper.json，左侧；右侧镜像）。
+    离采样过的姿势很远时趋近 0，退回线性规则。"""
+    centers, weights, width = _shoulder_table()
+    q = dev.as_quat() * (np.array([1, 1, 1, 1]) if side == "l" else np.array([-1, -1, 1, 1]))
+    angle = 2 * np.arccos(np.minimum(1.0, np.abs(centers @ q)))
+    return float(weights @ np.exp(-angle ** 2 / (2 * width ** 2))) * (1 if side == "l" else -1)
 
 
 def helper_rules(race: str) -> list[HelperRule]:
@@ -695,8 +711,12 @@ def retarget(joint_global_rots: np.ndarray, joint_coords_cam: np.ndarray | None 
     for rule in rules:
         d, h = sk.index(rule.driver), sk.index(rule.helper)
         b = sk.index(rule.base) if rule.base else sk.parents[d]
-        f = _twist_swing_features((G_bind[b].inv() * G_bind[d]).inv() * (G[b].inv() * G[d]))
-        angle = helper_strength * (float(np.dot(rule.coef, f) + np.dot(rule.cubic, f ** 3)) + np.radians(rule.intercept_deg))
+        dev = (G_bind[b].inv() * G_bind[d]).inv() * (G[b].inv() * G[d])
+        f = _twist_swing_features(dev)
+        angle = float(np.dot(rule.coef, f) + np.dot(rule.cubic, f ** 3)) + np.radians(rule.intercept_deg)
+        if rule.helper.startswith("n_hkata_"):
+            angle += _shoulder_extra(dev, rule.helper[-1])
+        angle *= helper_strength
         rotvec = np.zeros(3)
         rotvec[rule.axis] = angle
         G_new[h] = G[sk.parents[h]] * sk.local_r[h] * R.from_rotvec(rotvec)

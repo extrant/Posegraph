@@ -82,8 +82,30 @@ class DetectTests(unittest.TestCase):
             found = detect.detect(IMAGE)
             self.assertEqual((found["kind"], len(found["people"])), ("anime", 2))
         with both, self.sessions(one(), FakeSession([(200, 320, 100, 300, 0.4), (400, 320, 100, 300, 0.8)], classes=1)):
-            found = detect.detect(IMAGE)   # 多出来的那个没把握：还用照片模型的
-            self.assertEqual((found["kind"], len(found["people"])), ("photo", 1))
+            found = detect.detect(IMAGE)   # 多出来的那个没把握：还用照片模型的，弱框只当补上的第二个人
+            self.assertEqual((found["kind"], [p["source"] for p in found["people"]]), ("photo", ["photo", "anime"]))
+
+    def test_auto_adds_a_close_second_person(self):
+        both = patch.object(detect, "available", return_value={"photo": True, "anime": True})
+        def count(photo, anime=()):
+            with both, self.sessions(FakeSession(photo), FakeSession(list(anime) or [], classes=1)):
+                return len(detect.detect(IMAGE)["people"])
+        first = (300, 320, 240, 300, 0.9)
+        self.assertEqual(count([first], [(250, 320, 170, 290, 0.7)]), 2)     # 重叠过半、分数高：一前一后的两个人
+        self.assertEqual(count([first], [(250, 320, 170, 290, 0.3)]), 1)     # 重叠过半、分数低：多半是同一个人
+        self.assertEqual(count([first], [(180, 320, 120, 250, 0.3)]), 2)     # 重叠不多：分数低也算
+        self.assertEqual(count([first], [(180, 300, 30, 40, 0.9)]), 1)       # 太小：不是第二个人
+        with self.sessions(FakeSession([first]), FakeSession([(180, 320, 120, 250, 0.3)], classes=1)):
+            self.assertEqual(len(detect.detect(IMAGE, "photo")["people"]), 1)   # 指定了模型：不细看
+
+    def test_head_and_shoulders_inside_the_same_person_are_dropped(self):
+        body, bust = (300, 320, 200, 300, 0.5), (290, 235, 160, 125, 0.6)
+        with self.sessions(FakeSession([body, bust])):
+            people = detect.detect(IMAGE, "photo")["people"]
+        self.assertEqual([p["score"] for p in people], [0.5])
+        behind = (230, 300, 60, 200, 0.6)                                    # 靠在一边、头顶不齐：是另一个人
+        with self.sessions(FakeSession([body, behind])):
+            self.assertEqual(len(detect.detect(IMAGE, "photo")["people"]), 2)
 
     def test_endpoint_reports_missing_models_and_bad_kind(self):
         with tempfile.TemporaryDirectory() as empty, \

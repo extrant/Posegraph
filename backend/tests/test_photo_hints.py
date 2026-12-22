@@ -97,10 +97,21 @@ class HintTests(unittest.TestCase):
         return [(h["kind"], h["bone"]) for h in tuning.hints(human, pose, tuning.RetargetParams(**params))]
 
     def test_limb_hints(self):
-        human = {"limbs": np.array([0, 1, 2, 2], np.float32)}
+        human = {**self.person(3.0), "limbs": np.array([0, 1, 2, 2], np.float32)}
         self.assertEqual(self.kinds(human, Pose(0)), [("hidden", "j_ude_b_r"), ("out", "j_asi_c_l")])
         self.assertEqual(self.kinds({}, Pose(0)), [])   # 以前的识别缓存没有这个字段
         self.assertEqual(tuning.hints(human, Pose(0), tuning.RetargetParams(), limbs=False), [])
+
+    @staticmethod
+    def person(distance):
+        return {"joint_coords": TO_CAM(REST) - [0, 0, 3.2], "cam_t": np.array([0, 0, distance]), "focal_length": 1000.0}
+
+    def test_small_hands_hint(self):
+        seen = {"limbs": np.zeros(4, np.float32)}
+        self.assertEqual(self.kinds({**self.person(3.0), **seen}, Pose(0)), [])
+        self.assertEqual(self.kinds({**self.person(9.0), **seen}, Pose(0)), [("small", "j_te_l")])
+        hidden = {"limbs": np.array([1, 1, 0, 0], np.float32)}                # 手本来就看不见：只说被挡住
+        self.assertEqual([k for k, _ in self.kinds({**self.person(9.0), **hidden}, Pose(0))], ["hidden", "hidden"])
 
     def test_tilt_hint_and_its_fix(self):
         for lean in (42, -42):

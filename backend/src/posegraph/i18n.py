@@ -95,6 +95,7 @@ EN = {
     "膝盖有侧向摆动（游戏里膝是纯铰链）": "Sideways knee swing (in-game knees are pure hinges)",
     "颈和头同向侧倾叠加过大，脖子会显得歪拧（插画常见）": "Neck and head tilt the same way too much; the neck will look twisted (common with illustrations)",
     "左胳膊": "Left arm", "右胳膊": "Right arm", "左腿": "Left leg", "右腿": "Right leg", "、": ", ",
+    "手在照片里太小，手的朝向可能不准。有更大的原图就换原图": "The hands are very small in this photo, so their orientation may be off. Use a larger original if you have one",
     "{limb}在照片里被挡住了，姿势是猜的，不对就手动调": "{limb} is hidden in the photo; its pose is a guess. Adjust it by hand if it looks wrong",
     "不在画面里、姿势是猜的：{limbs}": "Outside the picture, pose is a guess: {limbs}",
     "照片可能是俯拍，又没找到地面，没法自动扶正：身体会朝镜头倒约 {deg:.0f}°。人本来是直着的话，调「整体旋转」的俯仰":
