@@ -183,7 +183,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
         });
     }
 
-    /// <summary>用片段的识别原始数据按角色现在的种族 / 骨长 / 表情权重重算，存成这个种族的片段（同名覆盖）并换上。</summary>
+    /// <summary>用片段的识别原始数据按角色现在的种族 / 骨长 / 表情权重重算，存盘（种族没变写回原文件，变了另存一份）并换上。</summary>
     private async Task RebuildAsync(Clip clip, int actor, string done, string? body = null)
     {
         if (clip.RawPath is not { } rawPath || _rebuilding) return;
@@ -209,13 +209,12 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
             var raw = await _main.Client.UploadRawAsync(await File.ReadAllBytesAsync(rawPath));
             var request = new ClipRebuildRequest([.. people], clip.Smooth);
             var json = await _main.Client.RebuildClipAsync(raw.RawId, RequestWithEdits(request, clip.Edits));
-            var path = Clip.Save(json, clip.BaseName, clip.Video, body, Path.GetFileName(rawPath), overwrite: true, clip.VideoPath, clip.View,
-                                 clip.Edits);
+            var path = Clip.SaveRebuilt(json, clip, body);
             var rebuilt = Clip.Load(path);
             RememberEditContext(path, rebuilt.RawPath, request, raw.RawId);
             _player.Load(rebuilt, actors);
             _player.Seek(time);
-            SetStatus(done + Loc.F("（{0}）", rebuilt.Name), Green);
+            SetStatus(done + Loc.F("（{0}）", Path.GetFileNameWithoutExtension(path)), Green);
         }
         catch (Exception ex)
         {
@@ -594,7 +593,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
                 string? raw = null;
                 try { raw = Clip.SaveRaw(await _main.Client.VideoJobRawAsync(job.JobId), name); }
                 catch { /* 旧版后端没有原始数据：片段照存，只是换种族时要重新识别 */ }
-                var path = Clip.Save(json, name, Path.GetFileName(_videoPath) ?? "", body, raw, overwrite: false, _videoPath);
+                var path = Clip.Save(json, name, Path.GetFileName(_videoPath) ?? "", body, raw, _videoPath);
                 var clip = Clip.Load(path);
                 _player.Load(clip, actors);
                 RememberEditContext(path, clip.RawPath,

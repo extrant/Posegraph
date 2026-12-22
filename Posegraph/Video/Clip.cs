@@ -10,7 +10,7 @@ namespace Posegraph.Video;
 /// 视频识别出的片段（后端 video.py 的结果）：每个人每帧每根骨骼的位置 / 旋转 / 缩放，主角的每帧镜头（角色模型系）。
 /// 存成 文档\Posegraph\Clips\*.pgclip（就是后端结果的 JSON，外加 meta：名字、视频名、创建时间、种族、角色体型、原始数据文件）。
 /// 名字 = 基础名（视频名 + 起止）+ 种族性别；识别的原始结果（和种族无关）存在旁边的 *.pgraw，换种族、调表情权重时传回后端重算，
-/// 同一个基础名、同一个种族的片段重算后覆盖。
+/// 种族没变就写回原来的文件，换了种族另存一份（见 SaveRebuilt）。
 /// 新版后端另给主角的走位 root（每帧相对第一帧的水平位置 + 转向）和三条镜头轨道 cameras（original 原运镜 / follow 平滑跟拍 /
 /// pan 定点摇镜，都在第一帧角色的模型系里），走动模式用；旧片段没有，走动模式退回「固定机位」的推算。
 /// </summary>
@@ -158,11 +158,63 @@ public sealed class Clip
     }
 
     /// <summary>
-    /// 后端结果原文加上 meta 存进片段文件夹，返回路径。名字 = baseName + 种族性别（种族取结果里实际用的）。
-    /// raw：识别原始数据文件名（和片段同目录）。overwrite：同名就覆盖（重算），否则重名自动加编号。
+    /// 新识别的结果加上 meta 存进片段文件夹（重名自动加编号），返回路径。名字 = baseName + 种族性别（种族取结果里实际用的）。
+    /// raw：识别原始数据文件名（和片段同目录）。
     /// </summary>
-    public static string Save(string resultJson, string baseName, string videoName, string? body, string? raw, bool overwrite,
-                              string? videoPath = null, ClipView? view = null, IReadOnlyList<ClipKey>? edits = null)
+    public static string Save(string resultJson, string baseName, string videoName, string? body, string? raw, string? videoPath = null)
+    {
+        var root = WithMeta(resultJson, baseName, videoName, body, raw, videoPath, null, null);
+        Directory.CreateDirectory(Folder);
+        var path = Library.ImageLibrary.Unique(System.IO.Path.Combine(Folder, SafeName((string)root["meta"]!["name"]!) + ".pgclip"));
+        WriteFile(path, root);
+        return path;
+    }
+
+    /// <summary>
+    /// 重算 source 的结果存盘，返回路径。种族没变：写回 source 自己的文件（不按名字找，名字可能和别的片段一样）。
+    /// 换了种族：在同一个文件夹另存一份那个种族的；已有的文件只有能从同一份原始数据再算出来、又没有别的修正和镜头调整时才覆盖，
+    /// 否则加编号。
+    /// </summary>
+    public static string SaveRebuilt(string resultJson, Clip source, string? body)
+    {
+        var file = source.Path ?? throw new InvalidOperationException("clip has no file");
+        var root = WithMeta(resultJson, source.BaseName, source.Video, body, System.IO.Path.GetFileName(source.RawPath), source.VideoPath,
+                            source.View, source.Edits);
+        var meta = root["meta"]!.AsObject();
+        if ((string?)meta["race"] != source.Race)
+        {
+            var folder = System.IO.Path.GetDirectoryName(file)!;
+            var stem = SafeName((string)meta["name"]!);
+            file = System.IO.Path.Combine(folder, stem + ".pgclip");
+            for (var i = 2; File.Exists(file) && !CanReplace(file, meta); i++)
+                file = System.IO.Path.Combine(folder, $"{stem} ({i}).pgclip");
+        }
+        WriteFile(file, root);
+        return file;
+    }
+
+    /// <summary>已有的片段换成 meta 这一份会不会丢东西：原始数据、种族一样，而且没有修正和镜头调整（或者和 meta 里的一样）才能换。</summary>
+    private static bool CanReplace(string path, JsonObject meta)
+    {
+        try
+        {
+            var old = Load(path);
+            return old.RawPath is { } raw && string.Equals(System.IO.Path.GetFileName(raw), (string?)meta["raw"], StringComparison.OrdinalIgnoreCase)
+                   && old.Race == (string?)meta["race"]
+                   && (old.View == ClipView.Default || old.View == ClipView.FromJson(meta["view"]))
+                   && (old.Edits.Count == 0 || EditsJson(old.Edits).ToJsonString() == meta["edits"]?.ToJsonString());
+        }
+        catch
+        {
+            return false;   // 读不了的文件不碰
+        }
+    }
+
+    private static JsonArray EditsJson(IEnumerable<ClipKey> edits) => new(edits.Select(k => (JsonNode)k.ToJson()).ToArray());
+
+    /// <summary>后端结果原文加上 meta。</summary>
+    private static JsonObject WithMeta(string resultJson, string baseName, string videoName, string? body, string? raw, string? videoPath,
+                                       ClipView? view, IReadOnlyList<ClipKey>? edits)
     {
         var root = JsonNode.Parse(resultJson)!.AsObject();
         var race = (string?)root["people"]?.AsArray().FirstOrDefault()?["race"];
@@ -173,29 +225,31 @@ public sealed class Clip
             ["race"] = race, ["body"] = body, ["raw"] = raw, ["videoPath"] = videoPath,
         };
         if (view is not null && view != ClipView.Default) root["meta"]!["view"] = view.ToJson();
-        if (edits is { Count: > 0 }) root["meta"]!["edits"] = new JsonArray(edits.Select(k => (JsonNode)k.ToJson()).ToArray());
-        Directory.CreateDirectory(Folder);
-        var path = System.IO.Path.Combine(Folder, SafeName(name) + ".pgclip");
-        if (!overwrite) path = Library.ImageLibrary.Unique(path);
-        File.WriteAllText(path, root.ToJsonString());
-        return path;
+        if (edits is { Count: > 0 }) root["meta"]!["edits"] = EditsJson(edits);
+        return root;
     }
 
-    /// <summary>把镜头调整写回片段文件（meta.view；默认值时删掉）。先写临时文件再替换，写到一半不会弄坏片段。</summary>
+    /// <summary>先写临时文件再替换，写到一半不会弄坏原来的片段。</summary>
+    private static void WriteFile(string path, JsonObject root)
+    {
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, root.ToJsonString());
+        File.Move(temp, path, true);
+    }
+
+    /// <summary>把镜头调整写回片段文件（meta.view；默认值时删掉）。</summary>
     public static void SaveView(string path, ClipView view)
     {
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         if (root["meta"] is not JsonObject meta) root["meta"] = meta = new JsonObject();
         if (view == ClipView.Default) meta.Remove("view");
         else meta["view"] = view.ToJson();
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, root.ToJsonString());
-        File.Move(temp, path, true);
+        WriteFile(path, root);
     }
 
     /// <summary>
     /// 时间轴修正改了以后写回片段文件：meta.edits 换成 edits，person 这个人从第 first 帧起的骨骼帧换成 frames
-    /// （后端只重算了受影响的那几帧）。先写临时文件再替换。骨骼列表和文件里的不一样时抛异常（调用方改走整段重算）。
+    /// （后端只重算了受影响的那几帧）。骨骼列表和文件里的不一样时抛异常（调用方改走整段重算）。
     /// </summary>
     public static void SaveEdits(string path, IReadOnlyList<ClipKey> edits, int person = 0, int first = 0, float[][]? frames = null,
                                  string[]? bones = null)
@@ -203,7 +257,7 @@ public sealed class Clip
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         if (root["meta"] is not JsonObject meta) root["meta"] = meta = new JsonObject();
         if (edits.Count == 0) meta.Remove("edits");
-        else meta["edits"] = new JsonArray(edits.Select(k => (JsonNode)k.ToJson()).ToArray());
+        else meta["edits"] = EditsJson(edits);
         if (frames is { Length: > 0 })
         {
             var p = root["people"]!.AsArray()[person]!;
@@ -213,9 +267,7 @@ public sealed class Clip
             for (var i = 0; i < frames.Length && first + i < list.Count; i++)
                 list[first + i] = new JsonArray(frames[i].Select(v => (JsonNode)Math.Round(v, 6)).ToArray());
         }
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, root.ToJsonString());
-        File.Move(temp, path, true);
+        WriteFile(path, root);
     }
 
     /// <summary>识别原始数据存进片段文件夹（重名加编号），返回文件名。</summary>
