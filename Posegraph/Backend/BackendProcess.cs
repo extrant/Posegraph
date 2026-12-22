@@ -43,6 +43,7 @@ public sealed class BackendProcess : IDisposable
     public void Start(Configuration c)
     {
         if (IsRunning) return;
+        BackendUpdater.RestoreInterrupted(c.BackendDir);
         var psi = new ProcessStartInfo(c.BackendPython, "-m posegraph.app")
         {
             WorkingDirectory = c.BackendDir,

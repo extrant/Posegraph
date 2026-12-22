@@ -12,7 +12,7 @@ namespace Posegraph.Backend;
 /// （GitHub Release 里的 zip，路径相对一键包根目录），缺哪个就下载哪个、校验 SHA-256 后解压进一键包，
 /// 老一键包点一次更新就补齐，不用重新下载整个一键包（打包见 packaging/build_backend_components.py）。
 /// 新源码要求的运行环境版本（version.json 的 runtime，Python / PyTorch 本身）高于一键包（根目录 runtime.json）时不替换，提示重新下载完整一键包。
-/// 替换前停后端、旧版备份到 src.bak；新版启动失败自动回滚（已解压的组件留着，旧版用不到也不影响）。
+/// 替换前停后端、旧版备份到 src.bak；停后端之后任何一步失败都换回旧版并重新启动（已解压的组件留着，旧版用不到也不影响）。
 /// </summary>
 public sealed class BackendUpdater : IDisposable
 {
@@ -134,6 +134,7 @@ public sealed class BackendUpdater : IDisposable
         Busy = true;
         try
         {
+            RestoreInterrupted(backendDir);
             var runtime = PackageRuntime(backendDir);
             if (runtime is null) return Loc.T("不是一键包安装（缺少 runtime.json），源码安装请用 git 更新");
 
@@ -201,29 +202,47 @@ public sealed class BackendUpdater : IDisposable
 
             Status = Loc.T("停止后端…");
             await stopBackend();
-            for (var i = 0; i < downloads.Count; i++)
+            try
             {
-                Status = Loc.F("安装组件 {0}…", missing[i].Label);
-                var error = Extract(downloads[i], packageRoot);
-                if (error is not null) return error;
+                for (var i = 0; i < downloads.Count; i++)
+                {
+                    Status = Loc.F("安装组件 {0}…", missing[i].Label);
+                    if (Extract(downloads[i], packageRoot) is not { } error) continue;
+                    await TryStart(startAndCheck, "");
+                    return error;
+                }
+                // src 还在才能删上一次的备份：它可能是唯一一份能用的
+                if (Directory.Exists(src))
+                {
+                    if (Directory.Exists(backup)) await RetryAsync(() => Directory.Delete(backup, true));
+                    await RetryAsync(() => Directory.Move(src, backup));
+                }
+                await RetryAsync(() => Directory.Move(staged, src));
             }
-            if (Directory.Exists(backup)) Directory.Delete(backup, true);
-            Directory.Move(src, backup);
-            Directory.Move(staged, src);
+            catch (Exception ex)
+            {
+                // 换到一半（文件被占用、没有权限）：换回旧版再启动，不留下没有 src 的后端
+                RestoreInterrupted(backendDir);
+                await TryStart(startAndCheck, "");
+                return Loc.F("更新失败，仍在用旧版：{0}", ex.Message);
+            }
 
             foreach (var file in downloads)
                 try { File.Delete(file); } catch { }
             Status = Loc.T("启动新版后端…");
-            if (await startAndCheck(incoming.Version)) return null;
+            if (await TryStart(startAndCheck, incoming.Version)) return null;
 
             // 回滚：新版起不来就换回旧版
             Status = Loc.T("新版启动失败，回滚…");
             await stopBackend();
             var failed = src + ".failed";
-            if (Directory.Exists(failed)) Directory.Delete(failed, true);
-            Directory.Move(src, failed);
-            Directory.Move(backup, src);
-            await startAndCheck("");
+            await RetryAsync(() =>
+            {
+                if (Directory.Exists(failed)) Directory.Delete(failed, true);
+                Directory.Move(src, failed);
+            });
+            await RetryAsync(() => Directory.Move(backup, src));
+            await TryStart(startAndCheck, "");
             return Loc.F("新版后端启动失败，已回滚到旧版（新版保留在 {0}）", failed);
         }
         catch (Exception ex)
@@ -234,6 +253,34 @@ public sealed class BackendUpdater : IDisposable
         {
             Busy = false;
             Status = null;
+        }
+    }
+
+    /// <summary>上次更新断在半路（src 已经移走、新版没换上）时，把备份换回来。src 还在时什么都不做。</summary>
+    public static void RestoreInterrupted(string backendDir)
+    {
+        var src = Path.Combine(backendDir, "src");
+        try
+        {
+            if (!Directory.Exists(src) && Directory.Exists(src + ".bak")) Directory.Move(src + ".bak", src);
+        }
+        catch { }   // 还被占用：备份还在，下次启动后端或更新时再换
+    }
+
+    /// <summary>启动失败（包括抛异常，例如 python.exe 打不开）都算没启动。</summary>
+    private static async Task<bool> TryStart(Func<string, Task<bool>> startAndCheck, string version)
+    {
+        try { return await startAndCheck(version); }
+        catch { return false; }
+    }
+
+    /// <summary>刚停掉的后端、杀毒软件可能还占着文件：隔一会儿再试，几次都不行才算失败。</summary>
+    private static async Task RetryAsync(Action action)
+    {
+        for (var i = 0; ; i++)
+        {
+            try { action(); return; }
+            catch (Exception ex) when (i < 5 && ex is (IOException or UnauthorizedAccessException)) { await Task.Delay(400); }
         }
     }
 

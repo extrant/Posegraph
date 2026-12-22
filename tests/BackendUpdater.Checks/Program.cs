@@ -136,7 +136,58 @@ error = await updater.UpdateAsync(Path.Combine(pkg4, "backend"), proxy, Stop, St
 Check(error is null && componentUrls.Sum(u => hits.GetValueOrDefault(u)) == hitsBefore, "手动放进 .download 的组件直接安装、不再下载");
 Check(BackendUpdater.MissingComponents(Path.Combine(pkg4, "backend")).Length == 0, "手动放进的组件装好了");
 
-foreach (var dir in new[] { pkg, pkg2, pkg3, pkg4 })
+// 6. 换目录时文件被占用：换回旧版并重新启动，再试一次能成功（以前会剩一个没有 src 的后端，再试还会删掉唯一的备份）
+var pkg5 = NewPackage();
+var backend5 = Path.Combine(pkg5, "backend");
+string App5() => File.ReadAllText(Path.Combine(backend5, "src/posegraph/app.py"));
+FileStream? hold = null;
+started.Clear();
+error = await updater.UpdateAsync(backend5, proxy,
+    () => { hold = new FileStream(Path.Combine(backend5, "src/posegraph/app.py"), FileMode.Open, FileAccess.Read, FileShare.Read); return Task.CompletedTask; }, Start);
+hold!.Dispose();
+Check(error is not null && App5() == "# old" && started.SequenceEqual([""]), $"旧源码被占用：旧版没动，重新启动了旧版（{error}）");
+
+started.Clear();
+error = await updater.UpdateAsync(backend5, proxy,
+    () => { hold = new FileStream(Path.Combine(backend5, "src.new/posegraph/app.py"), FileMode.Open, FileAccess.Read, FileShare.Read); return Task.CompletedTask; }, Start);
+hold.Dispose();
+Check(error is not null && App5() == "# old" && started.SequenceEqual([""]), $"新源码换不上：旧版已换回并重新启动（{error}）");
+error = await updater.UpdateAsync(backend5, proxy, Stop, Start);
+Check(error is null && App5() == "# new" && File.ReadAllText(Path.Combine(backend5, "src.bak/posegraph/app.py")) == "# old", "再试一次：更新成功，旧版在备份里");
+
+// 7. 文件只被占用一小会儿（刚停掉的后端还没退干净）：等一下就能换上
+var pkg6 = NewPackage();
+var backend6 = Path.Combine(pkg6, "backend");
+error = await updater.UpdateAsync(backend6, proxy, () =>
+{
+    var brief = new FileStream(Path.Combine(backend6, "src/posegraph/app.py"), FileMode.Open, FileAccess.Read, FileShare.Read);
+    _ = Task.Run(async () => { await Task.Delay(700); brief.Dispose(); });
+    return Task.CompletedTask;
+}, Start);
+Check(error is null && BackendUpdater.Installed(backend6)?.Version == "0.5.0", $"短暂占用：更新成功 {error}");
+
+// 8. 上次断在半路（只剩 src.bak，例如旧版插件留下的）：启动后端前换回来
+Directory.Move(Path.Combine(backend6, "src"), Path.Combine(backend6, "src.gone"));
+BackendUpdater.RestoreInterrupted(backend6);
+Check(File.ReadAllText(Path.Combine(backend6, "src/posegraph/app.py")) == "# old", "只剩备份：换回旧版");
+
+// 9. 启动新版时抛异常（python.exe 打不开）：也要回滚
+var pkg7 = NewPackage();
+error = await updater.UpdateAsync(Path.Combine(pkg7, "backend"), proxy, Stop, v => v == "" ? Task.FromResult(true) : throw new InvalidOperationException("打不开"));
+Check(error is not null && BackendUpdater.Installed(Path.Combine(pkg7, "backend"))?.Version == "0.4.0", $"启动时抛异常：回滚到旧版（{error}）");
+
+// 10. 组件解压失败（目标文件被占用）：源码不动，旧版重新启动
+var pkg8 = NewPackage();
+var lockedFile = Path.Combine(pkg8, manifestCheck[1]);
+started.Clear();
+error = await updater.UpdateAsync(Path.Combine(pkg8, "backend"), proxy, () =>
+{
+    Directory.CreateDirectory(lockedFile);   // 同名文件夹占着位置，解压写不进去
+    return Task.CompletedTask;
+}, Start);
+Check(error is not null && BackendUpdater.Installed(Path.Combine(pkg8, "backend"))?.Version == "0.4.0" && started.SequenceEqual([""]), $"组件装不上：旧版重新启动（{error}）");
+
+foreach (var dir in new[] { pkg, pkg2, pkg3, pkg4, pkg5, pkg6, pkg7, pkg8 })
     try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch { }
 Console.WriteLine(failures == 0 ? "全部通过" : $"{failures} 项失败");
 return failures == 0 ? 0 : 1;

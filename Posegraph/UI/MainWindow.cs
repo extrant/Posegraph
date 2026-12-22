@@ -220,6 +220,9 @@ public sealed partial class MainWindow : Window, IDisposable
             Parallelism = () => _config.BatchRecognitionParallelism,
             ToPng = image => TextureImages.ToPngAsync(_textures, _readback, image),
         };
+        if (Library.IndexProblem is { } problem)
+            SetError(problem.FromBackup ? Loc.F("图库索引（标签和收藏）损坏，已从上一份备份恢复；坏的文件留在 {0}", problem.KeptAt)
+                                        : Loc.F("图库索引（标签和收藏）读不出来，这次从空的开始；原文件会留在 {0}", problem.KeptAt));
         Library.AuxChanged += OnAuxChanged;
         _applier.Applied += OnPoseApplied;
         _process = new BackendProcess();

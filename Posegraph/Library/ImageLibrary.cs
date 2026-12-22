@@ -82,6 +82,10 @@ public sealed class ImageLibrary
     private readonly object _lock = new();
     private LibraryIndex _index;
     private bool _dirty;
+    private bool _setAside;   // 索引读不出来：下次写之前先把原文件改名留底
+
+    /// <summary>启动时索引读不出来：原文件留底的位置，和是不是从备份恢复的；正常时为 null。</summary>
+    public (string KeptAt, bool FromBackup)? IndexProblem { get; }
 
     public string Root { get; }
     public string CacheDir { get; }
@@ -101,16 +105,56 @@ public sealed class ImageLibrary
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(ExpressionRoot);
         _indexPath = System.IO.Path.Combine(configDir, "library.json");
+        if (!File.Exists(_indexPath) && !File.Exists(BackupPath))
+        {
+            _index = new();
+            return;
+        }
+        if (ReadIndex(_indexPath) is { } index)
+        {
+            _index = index;
+            return;
+        }
+        // 索引坏了（断电、磁盘错误）：用上一份备份，坏的改名留底，不能让下次保存把它盖掉
+        var backup = ReadIndex(BackupPath);
+        _index = backup ?? new();
+        _dirty = backup is not null;
+        if (!File.Exists(_indexPath)) return;
+        _badPath = $"{_indexPath}.bad-{DateTime.Now:yyyyMMdd-HHmmss}";
+        _setAside = true;
+        SetAside();
+        IndexProblem = (_badPath, backup is not null);
+    }
+
+    private readonly string _badPath = "";
+
+    private string BackupPath => _indexPath + ".bak";
+
+    /// <summary>读索引；文件一时被占用（杀毒、同步盘）时等一下再读，真读不出来返回 null。</summary>
+    private static LibraryIndex? ReadIndex(string path)
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<LibraryIndex>(File.ReadAllText(path), Json) is { Images: not null, Hashes: not null } index ? index : null;
+            }
+            catch (Exception ex) when (i < 5 && ex is IOException and not FileNotFoundException) { Thread.Sleep(100); }
+            catch { return null; }
+        }
+    }
+
+    /// <summary>把读不出来的索引改名留底。改不了名（还被占用）返回 false，这时不能写新的。</summary>
+    private bool SetAside()
+    {
+        if (!_setAside) return true;
         try
         {
-            _index = File.Exists(_indexPath)
-                ? JsonSerializer.Deserialize<LibraryIndex>(File.ReadAllText(_indexPath), Json) ?? new()
-                : new();
+            if (File.Exists(_indexPath)) File.Move(_indexPath, _badPath);
+            _setAside = false;
         }
-        catch
-        {
-            _index = new();   // 索引坏了不影响使用，只是标签和收藏丢失
-        }
+        catch { }
+        return !_setAside;
     }
 
     public static bool IsImage(string path) => Extensions.Contains(System.IO.Path.GetExtension(path));
@@ -283,12 +327,16 @@ public sealed class ImageLibrary
         // snapshot cannot overwrite a newer index or race on library.json.tmp.
         lock (_lock)
         {
-            if (!_dirty) return;
+            if (!_dirty || !SetAside()) return;
             try
             {
-                var json = JsonSerializer.Serialize(_index, Json);
                 var tmp = _indexPath + ".tmp";
-                File.WriteAllText(tmp, json);
+                using (var file = File.Create(tmp))
+                {
+                    JsonSerializer.Serialize(file, _index, Json);
+                    file.Flush(true);   // 先落盘再替换：断电时不会换上一个空文件
+                }
+                if (File.Exists(_indexPath)) try { File.Copy(_indexPath, BackupPath, true); } catch { }
                 File.Move(tmp, _indexPath, true);
                 _dirty = false;
             }

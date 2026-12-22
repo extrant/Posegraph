@@ -234,6 +234,8 @@ def forward_kinematics(sk: Skeleton, global_rot: list[R | None] | None = None) -
 # 当作故意的（踮脚、勾脚）不动。只转脚，不动腿（2026-10-29 用户：只把脚恢复成正常的脚，不要为了着地去弯膝）
 FLAT_FOOT_REACH = 0.08
 FLAT_FOOT_MAX_DEG = 25.0
+# 脚底偏离正下方超过这个角度就不是踩着地：跪坐、俯卧时脚背贴地，脚也在最低处，放平会把脚拧转半圈
+FLAT_FOOT_SOLE_DEG = 50.0
 
 
 def _flatten_planted_feet(sk: "Skeleton", G: list[R], P: np.ndarray, G_new: list) -> list:
@@ -251,6 +253,9 @@ def _flatten_planted_feet(sk: "Skeleton", G: list[R], P: np.ndarray, G_new: list
             continue
         cur, bind = P[e] - P[d], P_bind[e] - P_bind[d]
         if abs(pitch(cur) - pitch(bind)) > FLAT_FOOT_MAX_DEG:
+            continue
+        sole = (G[d] * G_bind[d].inv()).apply([0.0, -1.0, 0.0])   # 绑定姿势里脚底朝下
+        if -sole[1] < np.cos(np.radians(FLAT_FOOT_SOLE_DEG)):
             continue
         yaw = np.arctan2(cur[0], cur[2]) - np.arctan2(bind[0], bind[2])
         delta = R.from_euler("y", yaw) * G_bind[d] * G[d].inv()
