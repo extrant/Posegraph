@@ -36,13 +36,14 @@ public static class Community
         }
     }
 
-    /// <summary>一个彩色链接按钮，悬停显示网址。</summary>
+    /// <summary>一个彩色链接按钮，悬停显示网址。size 是屏幕上的实际大小。</summary>
     public static void LinkButton(FontAwesomeIcon icon, string label, string url, Vector4 color, Vector2? size = null)
     {
         using (ImRaii.PushColor(ImGuiCol.Button, color))
         using (ImRaii.PushColor(ImGuiCol.ButtonHovered, (color * 1.2f) with { W = 1 }))
         using (ImRaii.PushColor(ImGuiCol.ButtonActive, (color * 0.9f) with { W = 1 }))
-            if (size is { } s ? ImGuiComponents.IconButtonWithText(icon, label, size: s) : ImGuiComponents.IconButtonWithText(icon, label))
+            if (size is { } s ? ImGuiComponents.IconButtonWithText(icon, label, size: s / ImGuiHelpers.GlobalScale)   // Dalamud 会再乘界面缩放
+                             : ImGuiComponents.IconButtonWithText(icon, label))
                 Open(url);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(url);
     }

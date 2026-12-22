@@ -39,7 +39,7 @@ public sealed partial class CompositionWindow
         using (ImRaii.Disabled(!gposing || _shotRunning))
         {
             using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.75f }))
-                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Magic, Loc.T("自动构图") + "##autoCompose", size: new Vector2(150 * scale, 0)))
+                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Magic, Loc.T("自动构图") + "##autoCompose", size: new Vector2(150, 0)))   // 这里的尺寸 Dalamud 会再乘界面缩放
                     Compose(next: false);
             Tip(gposing ? Loc.T("看角色现在的姿势，自动决定拍多大、从哪个角度拍、用多长的焦距，并避开墙。只动镜头，不动人")
                         : Loc.T("进入 GPose 后才能用"));

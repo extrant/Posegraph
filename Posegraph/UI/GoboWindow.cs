@@ -832,7 +832,7 @@ public sealed class GoboWindow : Window
         var next = ImGui.GetCursorPosY();
         ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - sideWidth, top));
         using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Blue, _lockRatio))
-            if (ImGuiComponents.IconButton("##lockRatio", _lockRatio ? FontAwesomeIcon.Link : FontAwesomeIcon.Unlink, new Vector2(sideWidth, 0)))
+            if (ImGuiComponents.IconButton("##lockRatio", _lockRatio ? FontAwesomeIcon.Link : FontAwesomeIcon.Unlink, new Vector2(sideWidth / ImGuiHelpers.GlobalScale, 0)))   // 这里的尺寸 Dalamud 会再乘界面缩放
                 _lockRatio = !_lockRatio;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(_lockRatio ? Loc.T("宽高锁定比例（点一下解开，单独拉宽或拉高）") : Loc.T("宽高单独调（点一下锁定比例）"));
         ImGui.SetCursorPosY(next);
@@ -1023,12 +1023,13 @@ public sealed class GoboWindow : Window
 
         // 两层：叠加图在上、主图在下；点一行选中它——下面的缩略图换的、平面预览里拖的、下面调的都是它
         var icon = new Vector2(ImGui.GetFrameHeight() * 1.2f, ImGui.GetFrameHeight());
+        var iconArg = icon / ImGuiHelpers.GlobalScale;   // 传给 IconButton 的尺寸 Dalamud 会再乘界面缩放
         var reserve = (icon.X + style.ItemSpacing.X) * 2;
         if (LayerRow("overlay", Loc.T("叠加图"), overlay, _pickOverlay, OverlayColor, reserve)) _pickOverlay = true;
         ImGui.SameLine();
         using (ImRaii.Disabled(overlay is null))
         {
-            if (ImGuiComponents.IconButton("##swap", FontAwesomeIcon.ExchangeAlt, icon) && overlay is not null)
+            if (ImGuiComponents.IconButton("##swap", FontAwesomeIcon.ExchangeAlt, iconArg) && overlay is not null)
             {
                 _service.Checkpoint();
                 _service.SetGobo(i, overlay);
@@ -1038,7 +1039,7 @@ public sealed class GoboWindow : Window
             }
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(Loc.T("主图和叠加图互换"));
             ImGui.SameLine();
-            if (ImGuiComponents.IconButton("##removeOverlay", FontAwesomeIcon.Trash, icon))
+            if (ImGuiComponents.IconButton("##removeOverlay", FontAwesomeIcon.Trash, iconArg))
             {
                 _service.Checkpoint();
                 fx = fx with { Overlay = null };
