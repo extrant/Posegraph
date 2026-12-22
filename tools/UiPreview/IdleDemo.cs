@@ -33,44 +33,51 @@ public static class IdleDemo
     {
         scenes["tut-idle"] = (app, path) =>
         {
-            App.FakeActors = Demo.Actors;
-            app.Gposing = true;
-            app.Main.IsOpen = true;   // 主窗口开着才会去查后端在不在线
-            Demo.WaitBackend(app, () => Host.DrawWindow(app.Main));
-            app.Main.IsOpen = false;
-            var image = Demo.Image("arms-open");
-            var json = app.Main.PosesForRacesAsync(image, [Race]).GetAwaiter().GetResult()[Race];
-
-            var families = new Dictionary<(IdleFamily, string), List<int>>();
-            var inherited = new Dictionary<(IdleFamily, int, string), string?>();
-            string[] races = [Race, "c0701", "c1301"];
-            foreach (var r in races)
-            {
-                families[(IdleFamily.Stand, r)] = [0, 1, 2, 3, 4, 5, 6];
-                inherited[(IdleFamily.Stand, 3, r)] = null;
-            }
-            var service = (IdleService)RuntimeHelpers.GetUninitializedObject(typeof(IdleService));
-            App.Set(service, "_slots", families);
-            App.Set(service, "_inherited", inherited);
-            App.Set(service, "_penumbraChecked", long.MaxValue);
-            App.Set(service, "_penumbraReady", true);
-
-            var window = new IdleWindow(service, () => Race, app.Main.PosesForRacesAsync, () => true);
-            window.Open(image);
-            App.Set(window, "_family", IdleFamily.Stand);
-            App.Set(window, "_slot", 3);
-            foreach (var r in races.Skip(1)) App.Get<HashSet<string>>(window, "_races").Add(r);
-            App.Get<System.Collections.Concurrent.ConcurrentDictionary<string, string>>(window, "_poseCache")[Race] = json;
-            App.Set(window, "_preview", Build(json));
-            App.Set(window, "_previewKey", ((IdleFamily, int, string)?)(IdleFamily.Stand, 3, Race));
-            App.Set(window, "_playing", true);
-            App.Set(window, "_frame", 18);
-            App.Set(window, "_rotationDeg", new Vector3(0, 10, 0));
+            var window = Setup(app);
             window.Position = new Vector2(40, 40);
             window.Size = new Vector2(920, 800);
             window.SizeCondition = ImGuiCond.Always;
             app.Shot(path, () => Host.DrawWindow(window), [window.WindowName], frames: 6);
         };
+    }
+
+    /// <summary>已经预览好位置的「转换为 idle」窗口。</summary>
+    public static IdleWindow Setup(App app)
+    {
+        App.FakeActors = Demo.Actors;
+        app.Gposing = true;
+        app.Main.IsOpen = true;   // 主窗口开着才会去查后端在不在线
+        Demo.WaitBackend(app, () => Host.DrawWindow(app.Main));
+        app.Main.IsOpen = false;
+        var image = Demo.Image("arms-open");
+        var json = app.Main.PosesForRacesAsync(image, [Race]).GetAwaiter().GetResult()[Race];
+
+        var families = new Dictionary<(IdleFamily, string), List<int>>();
+        var inherited = new Dictionary<(IdleFamily, int, string), string?>();
+        string[] races = [Race, "c0701", "c1301"];
+        foreach (var r in races)
+        {
+            families[(IdleFamily.Stand, r)] = [0, 1, 2, 3, 4, 5, 6];
+            inherited[(IdleFamily.Stand, 3, r)] = null;
+        }
+        var service = (IdleService)RuntimeHelpers.GetUninitializedObject(typeof(IdleService));
+        App.Set(service, "_slots", families);
+        App.Set(service, "_inherited", inherited);
+        App.Set(service, "_penumbraChecked", long.MaxValue);
+        App.Set(service, "_penumbraReady", true);
+
+        var window = new IdleWindow(service, () => Race, app.Main.PosesForRacesAsync, () => true);
+        window.Open(image);
+        App.Set(window, "_family", IdleFamily.Stand);
+        App.Set(window, "_slot", 3);
+        foreach (var r in races.Skip(1)) App.Get<HashSet<string>>(window, "_races").Add(r);
+        App.Get<System.Collections.Concurrent.ConcurrentDictionary<string, string>>(window, "_poseCache")[Race] = json;
+        App.Set(window, "_preview", Build(json));
+        App.Set(window, "_previewKey", ((IdleFamily, int, string)?)(IdleFamily.Stand, 3, Race));
+        App.Set(window, "_playing", true);
+        App.Set(window, "_frame", 18);
+        App.Set(window, "_rotationDeg", new Vector3(0, 10, 0));
+        return window;
     }
 
     /// <summary>预览数据：骨架（名字、父骨骼、绑定局部姿势）+ 示意的原版站姿逐帧 + 我们的姿势（局部，骨长用绑定的）。</summary>

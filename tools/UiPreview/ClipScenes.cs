@@ -378,6 +378,126 @@ public static class ClipScenes
             }
         };
 
+        // 看提示：3D 页有红点 → 提示页点一下建议 → 警告没了，回 3D 页红点也没了
+        scenes["clip-hints"] = (app, path) =>
+        {
+            App.FakeActors = Demo.Actors;
+            app.Gposing = true;
+            app.Main.IsOpen = true;
+            app.Main.Position = new Vector2(20, 20);
+            app.Main.Size = new Vector2(460, 480);
+            app.Main.SizeCondition = ImGuiCond.Always;
+            app.Main.ShowPage(MainWindow.Page.Recognize);
+            void Draw() => Host.DrawWindow(app.Main);
+            Demo.WaitBackend(app, Draw);
+            Demo.Open(app, Demo.Image("lean-wall"), Draw);
+            app.SelectTab(1);
+            for (var i = 0; i < 20; i++) { Host.Current.Frame(Draw); Thread.Sleep(50); }
+            ImGui.GetIO().DeltaTime = 1f / Fps;
+            FakeApply = true;
+            using var clip = new Clip(path, Draw, Windows(app.Main.WindowName), posterFrame: 65);
+            clip.Mouse = At("CLIP_FROM", new(520, 600));
+            clip.Hold(0.9f);
+            clip.Move(At("CLIP_HINTS", new(300, 160)), 0.6f);
+            clip.Click();
+            clip.Hold(0.9f);
+            clip.Move(At("CLIP_FIX", new(180, 300)), 0.6f);
+            clip.Hold(0.2f);
+            clip.Click();
+            clip.Until(() => !App.Get<bool>(app.Main, "_rtBusy"), 4);
+            clip.Hold(1.0f);
+            clip.Move(At("CLIP_3D", new(175, 160)), 0.6f);
+            clip.Click();
+            clip.Hold(1.4f);
+        };
+
+        // 遮罩片叠两层：挑一张树影叠到窗格上 → 拖蓝框 → 下拉里试混合模式。GOBO_CUSTOM_DIR 里放两张图：主图、叠加图（按文件名排序）
+        scenes["clip-gobo-layers"] = (app, path) =>
+        {
+            SetupLighting(app, 0, 560);
+            var custom = app.Lighting.Custom!;
+            var files = custom.List();
+            var main = files.First(f => f.StartsWith('窗') || f.StartsWith("Window"));
+            var lights = app.Lighting.Lights.ToList();
+            lights[0] = lights[0] with { Gobo = CustomGobos.IdOf(main), GoboFx = new GoboFx(Position: 0.5f, Size: 0.6f, Blur: 0.05f) };
+            SetLights(app, LightRigs.Builtin[0], lights);
+            app.Lighting.SelectedLight = 0;
+            var w = app.Gobos;
+            w.IsOpen = true;
+            w.AdjustPage = true;
+            w.OnOpen();
+            App.Set(w, "_flatPreview", true);
+            App.Set(w, "_pickOverlay", true);
+            var page = typeof(GoboWindow).GetNestedType("Page", BindingFlags.NonPublic)!;
+            typeof(GoboWindow).GetField("_jumpPage", Private)!.SetValue(w, Enum.ToObject(page, 1));
+            w.Position = new Vector2(20, 20);
+            w.Size = new Vector2(700, 500);
+            w.SizeCondition = ImGuiCond.Always;
+            void Draw() => Host.DrawWindow(w);
+            for (var i = 0; i < 40; i++) { Host.Current.Frame(Draw); Thread.Sleep(30); }
+            ImGui.GetIO().DeltaTime = 1f / Fps;
+            using var clip = new Clip(path, Draw, Windows(w.WindowName),
+                                      busy: () => custom.Pending(app.Lighting.GoboRefOf(0)!), posterFrame: 150);
+            clip.Mouse = At("CLIP_FROM", new(700, 640));
+            clip.Hold(0.5f);
+            clip.Move(At("CLIP_PICK", new(470, 431)), 0.6f);
+            clip.Click();
+            clip.Hold(0.5f);
+            clip.Move(At("CLIP_LEAVES", new(180, 436)), 0.6f);
+            clip.Hold(0.2f);
+            clip.Click();
+            clip.Hold(0.8f);
+            var pad = At("CLIP_PAD", new(183, 354));
+            clip.Move(pad, 0.6f);
+            clip.Down();
+            clip.Move(pad + new Vector2(50, 35), 0.8f);
+            clip.Move(pad + new Vector2(20, -20), 0.7f);
+            clip.Up();
+            clip.Hold(0.2f);
+            clip.Move(At("CLIP_COMBO", new(530, 246)), 0.6f);
+            clip.Click();
+            clip.Hold(0.3f);
+            var first = At("CLIP_BLEND", new(480, 324));
+            foreach (var y in (Environment.GetEnvironmentVariable("CLIP_BLENDS") ?? "162,355,0").Split(','))
+            {
+                clip.Move(first + new Vector2(0, float.Parse(y)), 0.45f);
+                clip.Hold(0.6f);
+            }
+            clip.Click();
+            clip.Move(At("CLIP_FROM", new(700, 640)), 0.6f);
+            clip.Hold(0.9f);
+        };
+
+        // 转换为 idle：拖「转身」「前后」，青色的身体跟着动，再「位置归零」
+        scenes["clip-idle"] = (app, path) =>
+        {
+            var w = IdleDemo.Setup(app);
+            App.Set(w, "_rotationDeg", Vector3.Zero);
+            w.Position = new Vector2(20, 20);
+            w.Size = new Vector2(820, 640);
+            w.SizeCondition = ImGuiCond.Always;
+            void Draw() => Host.DrawWindow(w);
+            for (var i = 0; i < 8; i++) Host.Current.Frame(Draw);
+            ImGui.GetIO().DeltaTime = 1f / Fps;
+            using var clip = new Clip(path, Draw, Windows(w.WindowName), posterFrame: 70);
+            clip.Mouse = At("CLIP_FROM", new(900, 500));
+            clip.Hold(0.4f);
+            var en = Posegraph.Loc.T("提示") != "提示";
+            foreach (var (name, at, dx) in new[] { ("CLIP_TURN", new Vector2(998, 770), en ? 20f : 35f), ("CLIP_FORWARD", new Vector2(652, 724), en ? -20f : -32f) })
+            {
+                var p = At(name, at);
+                clip.Move(p, 0.6f);
+                clip.Down();
+                clip.Move(p + new Vector2(dx, 0), 1.0f);
+                clip.Hold(0.15f);
+                clip.Up();
+                clip.Hold(0.4f);
+            }
+            clip.Move(At("CLIP_RESET", new(585, 861)), 0.7f);
+            clip.Click();
+            clip.Hold(0.8f);
+        };
+
         // 遮罩片：平面预览里拖图案、滚轮改大小、拖旋转
         scenes["clip-gobo"] = (app, path) =>
         {

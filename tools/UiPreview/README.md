@@ -67,6 +67,8 @@ dotnet run -c Release -- clip-joint --demo ..\..\docs\tutorial\images --display 
 - 环境变量 `CLIP_FFMPEG` 是 ffmpeg.exe 的路径；`CLIP_STILL=1` 只出静态帧，用来核对位置
 - `clip-first-pose`、`clip-library`、`clip-split` 用 `--display 1800x1100`，要后端在线；先预加载模型，再设 `DEMO_FRESH=1` 清掉示例图的识别缓存，才录得到「识别中」。「应用」没有游戏角色可用，录像里等一会儿就当成功
 - `clip-joint` 要后端在线；`clip-gobo` 要 `GOBO_CUSTOM_DIR`；英文的 `clip-light-rigs` 要 `CLIP_TAB=80,105`（「电影感」页签的位置）
+- `clip-hints`、`clip-idle`、`clip-gobo-layers` 用 `--display 1800x1100`，前两个要后端在线。`clip-gobo-layers` 的 `GOBO_CUSTOM_DIR` 里放两张图：中文 `窗格.png`、`树影.png`，英文 `Window.png`、`Leaves.png`；画面上会显示这个路径，所以在别处建 `Documents\Posegraph\Gobos`，用相对路径传
+  - 英文按钮位置不同：`clip-hints` 设 `CLIP_HINTS=349,165 CLIP_3D=193,165`；`clip-idle` 设 `CLIP_TURN=954,770 CLIP_FORWARD=608,724`；`clip-gobo-layers` 设 `CLIP_PICK=455,455 CLIP_LEAVES=80,460`
 
 ## 横幅
 
