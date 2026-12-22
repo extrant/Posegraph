@@ -4,7 +4,7 @@
 
 把一张照片或插画里的人物姿势，摆到你的 FF14 角色身上。
 
-**第一次用？先看[图文教程](docs/tutorial/README.zh-CN.md)。**
+**第一次用？先看[图文教程](https://extrant.github.io/posegraph/guide/)。**
 
 交流：[QQ 群「Posegraph交流」](https://qm.qq.com/q/TGuxNR7auq) · [Discord](https://discord.gg/2z6KdPgacj)　｜　赞助：[爱发电](https://afdian.com/a/Sincraft0515) · [微信赞赏码](#交流与赞助)（所有功能都免费，赞助纯属自愿）
 
@@ -17,7 +17,7 @@ Posegraph 是一个 Dalamud 插件，配合本地运行的 AI 后端。在游戏
 [SAM 3D Body](https://github.com/facebookresearch/sam-3d-body) 识别 3D 人体姿态，重定向到你所在种族的 FF14 骨架上，
 插件再通过 [Brio](https://github.com/Etheirys/Brio) 应用到 GPose 角色。
 
-**即使不愿意使用动作识别功能，我们也提供强大的灯光工作空间，提供多种预设使用。**（见[教程第 14 节：灯光](docs/tutorial/README.zh-CN.md#14-灯光)）
+**即使不愿意使用动作识别功能，我们也提供强大的灯光工作空间，提供多种预设使用。**（见[教程：打光](https://extrant.github.io/posegraph/guide/lighting/)）
 
 ```
 Posegraph 插件（游戏内 ImGui）  ── HTTP（127.0.0.1）──►  Posegraph 后端（本地 Python）
@@ -116,7 +116,7 @@ Posegraph 不在 Dalamud 官方仓库里，从自定义仓库安装：
 
 GPose 里打开 3D 页点「在游戏里编辑」，角色身上出现控制点：单击选中，直接拖是自由模式；选中后按 G 移动、R 旋转，
 按 X / Y / Z 锁轴（第一次是角色的左右 / 上下 / 前后，再按一次是骨骼自身的轴，第三次取消），可直接输入数字。
-P 钉住、M 镜像，撤销 / 重做用顶上的按钮。点「完成」存进这张图的修正。完整说明见插件里的「教程」和图文教程的[第 18、19 节](docs/tutorial/README.zh-CN.md#18-在游戏里编辑姿势编辑器)。
+P 钉住、M 镜像，撤销 / 重做用顶上的按钮。点「完成」存进这张图的修正。完整说明见插件里的「教程」和图文教程的[编辑器几页](https://extrant.github.io/posegraph/guide/editor/)。
 
 ### 图库
 

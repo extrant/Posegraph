@@ -23,6 +23,7 @@ public static class Cli
         var lang = "zh";
         var scale = 1f;
         string? demo = null;
+        var display = new Vector2(1600, 1000);
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -31,6 +32,7 @@ public static class Cli
                 case "--lang": lang = args[++i]; break;
                 case "--scale": scale = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
                 case "--demo": demo = args[++i]; break;
+                case "--display": display = args[++i].Split('x') is [var w, var h] ? new Vector2(int.Parse(w), int.Parse(h)) : display; break;
                 default: scenes.Add(args[i]); break;
             }
         }
@@ -41,15 +43,16 @@ public static class Cli
         }
         Directory.CreateDirectory(outDir);
         Console.Error.WriteLine("[cli] 初始化 ImGui");
-        using var host = new Host(new Vector2(1600, 1000), scale);
+        using var host = new Host(display, scale);
         Tutorial.Register(Scenes.All);
         MergeScenes.Register(Scenes.All);
         IdleDemo.Register(Scenes.All);
         EditorScenes.Register(Scenes.All);
         OverlayScenes.Register(Scenes.All);
         NavScenes.Register(Scenes.All);
+        ClipScenes.Register(Scenes.All);
         var app = new App(host, lang, demo);
-        foreach (var name in scenes.SelectMany(s => s == "all" ? Scenes.All.Keys.Where(k => !k.StartsWith("bench-")).ToList() : [s]))
+        foreach (var name in scenes.SelectMany(s => s == "all" ? Scenes.All.Keys.Where(k => !k.StartsWith("bench-") && !k.StartsWith("clip-")).ToList() : [s]))
         {
             if (!Scenes.All.TryGetValue(name, out var scene))
             {
@@ -57,6 +60,8 @@ public static class Cli
                 return 1;
             }
             var path = Path.Combine(outDir, name + ".png");
+            ClipScenes._app = name.StartsWith("clip-") ? app : null;
+            host.Renderer.HideTooltips = ClipScenes._app is not null;
             scene(app, path);
             Console.WriteLine(path);
         }
@@ -75,6 +80,9 @@ public sealed class App
     public MaskEditorWindow Masks { get; }
     public UpdateWindow Update { get; }
     public bool Gposing { get; set; }
+
+    /// <summary>灯光窗口按「在 GPose 里」显示，但服务当作不在（不去生成游戏里的灯）。</summary>
+    public bool UiGposing { get; set; }
 
     /// <summary>假的 GPose 角色列表（见 PluginPatches）；null 为不在 GPose。</summary>
     public static (int Index, string Name)[]? FakeActors { get; set; }
@@ -116,7 +124,7 @@ public sealed class App
         Console.Error.WriteLine("[app] 创建主窗口");
         Main = new MainWindow(Config, pi, clientState, textures, readback, dragDrop, brio,
                               new PoseApplier(framework, clientState, targets, brio),
-                              new BridgeServer(framework, clientState, targets, brio, log));
+                              new BridgeServer(framework, clientState, targets, brio, new PoseApplier(framework, clientState, targets, brio), log));
         if (demoSamples is not null)
         {
             Demo.Enabled = true;
@@ -148,7 +156,7 @@ public sealed class App
         Lighting = new Posegraph.Lighting.LightingService(framework, clientState, new PoseApplier(framework, clientState, targets, brio), Config, gameGui,
                                                           null, new Posegraph.Lighting.CustomGobos(GamePngReader, goboDir));
         Gobos = new GoboWindow(Lighting, textures, anchor: () => (LightingWindow.WindowPos, LightingWindow.WindowSize));
-        LightingWindow = new LightingWindow(Lighting, Config, pi, () => null, () => Gposing, () => false,
+        LightingWindow = new LightingWindow(Lighting, Config, pi, () => null, () => Gposing || UiGposing, () => false,
                                             () => Task.FromResult<Posegraph.Backend.PhotoLighting?>(null), () => null, Main.Library,
                                             () => FakeActors ?? []);
         Main.ToggleLighting = LightingWindow.Toggle;
@@ -167,7 +175,7 @@ public sealed class App
         Main.ExpressionPage = Expression;
         // 和插件一样接上姿势编辑器（没在编辑）：3D 页顶部有「在游戏里编辑」「教程」
         Main.PoseEditor = new MainWindow.PoseEditorHooks(_ => Task.FromResult<string?>(null), () => { }, () => { }, () => false, () => { },
-                                                         () => null, () => { }, () => { }, () => (0, 0));
+                                                         () => null, () => { }, () => { }, () => (0, 0), () => null);
     }
 
     public CompositionWindow Composition { get; }

@@ -50,13 +50,20 @@ public sealed class SkiaRenderer
         return missing;
     }
 
+    /// <summary>不画悬停提示（录动画时提示会挡住界面、被裁掉一半）。</summary>
+    public bool HideTooltips { get; set; }
+
     public unsafe void Render(ImDrawDataPtr data, SKCanvas canvas)
     {
         var lists = data.Handle->CmdLists;
         var origin = data.DisplayPos;
+        var tooltips = new HashSet<nint>();
+        for (var i = 0; HideTooltips && i < 6; i++)
+            if (ImGuiP.FindWindowByName($"##Tooltip_{i:00}") is { IsNull: false } tip) tooltips.Add((nint)tip.DrawList.Handle);
         for (var l = 0; l < data.CmdListsCount; l++)
         {
             var list = lists[l];
+            if (tooltips.Contains((nint)list)) continue;
             var vtx = list->VtxBuffer;
             var idx = list->IdxBuffer;
             var cmds = list->CmdBuffer;

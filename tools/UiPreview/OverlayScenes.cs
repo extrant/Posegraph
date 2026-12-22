@@ -146,7 +146,7 @@ public static class OverlayScenes
         };
     }
 
-    private static List<(Vector3, Vector3)> FakeBody() =>
+    internal static List<(Vector3, Vector3)> FakeBody() =>
     [
         (new(0, 0.95f, 0), new(0, 1.25f, 0)), (new(0, 1.25f, 0), new(0, 1.45f, 0)), (new(0, 1.45f, 0), new(0, 1.6f, 0)),
         (new(0, 1.4f, 0), new(0.2f, 1.38f, 0)), (new(0.2f, 1.38f, 0), new(0.25f, 1.1f, 0.05f)), (new(0.25f, 1.1f, 0.05f), new(0.2f, 0.9f, 0.2f)),

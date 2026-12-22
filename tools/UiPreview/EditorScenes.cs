@@ -46,7 +46,7 @@ public static class EditorScenes
             var hooks = app.Main.PoseEditor;
             app.Main.PoseEditor = new MainWindow.PoseEditorHooks(_ => Task.FromResult<string?>(null), () => { }, () => { },
                                                                  () => editor.Active, editor.DrawPanel, () => null,
-                                                                 editor.Undo, editor.Redo, () => editor.History);
+                                                                 editor.Undo, editor.Redo, () => editor.History, () => null);
             app.SelectTab(1);
             app.Shot(path, () => Host.DrawWindow(app.Main), [app.Main.WindowName], frames: 6);
             app.Main.PoseEditor = hooks;
@@ -73,7 +73,7 @@ public static class EditorScenes
             app.Main.IsOpen = true;
             app.Main.PoseEditor = new MainWindow.PoseEditorHooks(_ => Task.FromResult<string?>(null), () => { }, () => { },
                                                                  () => editor.Active, editor.DrawPanel, () => null,
-                                                                 editor.Undo, editor.Redo, () => editor.History);
+                                                                 editor.Undo, editor.Redo, () => editor.History, () => null);
             app.SelectTab(1);
             app.Shot(path, () => Host.DrawWindow(app.Main), [app.Main.WindowName], frames: 6);
             app.Gposing = false;

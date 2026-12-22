@@ -29,7 +29,8 @@ dotnet run -c Release -- main changelog --lang en --scale 1.25 --out shots_en
 
 ## 教程截图
 
-`docs/tutorial` 里的图这样生成（需要本机后端在默认端口 42430 运行，第一次会真实识别示例图，之后读缓存）：
+教程正文在 <https://extrant.github.io/posegraph/guide/>（源码在 extrant.github.io 仓库的 `guide-src`），
+截图更新后要一并拷到那边的 `src/assets/<语言>`。`docs/tutorial` 里的图这样生成（需要本机后端在默认端口 42430 运行，第一次会真实识别示例图，之后读缓存）：
 
 ```
 dotnet run -c Release -- tut-empty tut-image tut-3d tut-tuning tut-hints tut-settings tut-library tut-split tut-aux tut-changelog tut-idle ^
@@ -53,6 +54,17 @@ python annotate.py shots_zh ..\..\docs\tutorial\images\zh --lang zh
 
 `annotate.py` 按 `tutorial_annotations.json` 在截图上放编号标记或高亮框，说明文字按编号列在右侧。
 坐标是截图像素；英文文字更长、位置不同时用 `at_en` / `box_en`，编号挤在一起时用 `dir` 换个方向。
+
+## 教程动画
+
+`clip-*` 场景（`ClipScenes.cs`）逐帧画插件界面，直接压成静音 mp4 和封面 webp，拷到教程网站的 `public/clips/<语言>`（去掉文件名里的 `clip-`）：
+
+```
+dotnet run -c Release -- clip-joint --demo ..\..\docs\tutorial\images --display 1700x1100 --scale 1.5 --lang zh --out clips_zh
+```
+
+- 环境变量 `CLIP_FFMPEG` 是 ffmpeg.exe 的路径；`CLIP_STILL=1` 只出静态帧，用来核对位置
+- `clip-joint` 要后端在线；`clip-gobo` 要 `GOBO_CUSTOM_DIR`；英文的 `clip-light-rigs` 要 `CLIP_TAB=80,105`（「电影感」页签的位置）
 
 ## 横幅
 

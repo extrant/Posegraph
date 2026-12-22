@@ -43,7 +43,7 @@ internal static class IdentifyPatch
     {
         if (App.FakeActors is not { } actors) return true;
         var name = actors.FirstOrDefault(a => a.Index == index).Name;
-        __result = new PoseApplier.ActorIdentity(index, $"{index}:{name}", $"{index}:{name}:c0101", "c0101", true);
+        __result = new PoseApplier.ActorIdentity(index, $"{index}:{name}", $"{index}:{name}:c0101", "c0101", true, $"{index}:{name}:face");
         return false;
     }
 }
@@ -57,7 +57,7 @@ internal static class IdentifyAsyncPatch
         if (App.FakeActors is not { } actors) return true;
         var name = actors.FirstOrDefault(a => a.Index == actor).Name;
         __result = Task.FromResult<PoseApplier.ActorIdentity?>(actor is { } index
-            ? new PoseApplier.ActorIdentity(index, $"{index}:{name}", $"{index}:{name}:c0101", "c0101", true)
+            ? new PoseApplier.ActorIdentity(index, $"{index}:{name}", $"{index}:{name}:c0101", "c0101", true, $"{index}:{name}:face")
             : null);
         return false;
     }

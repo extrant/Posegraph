@@ -4,7 +4,7 @@
 
 Turn a photo or an illustration into a pose for your FINAL FANTASY XIV character.
 
-**New here? Start with the [step-by-step tutorial](docs/tutorial/README.md)** (with screenshots).
+**New here? Start with the [step-by-step tutorial](https://extrant.github.io/posegraph/guide/en/)** (searchable, with short animations).
 
 Community: [Discord](https://discord.gg/2z6KdPgacj) · [QQ group](https://qm.qq.com/q/TGuxNR7auq)　|　Support: [Afdian](https://afdian.com/a/Sincraft0515) · [WeChat](#community--support) (everything is free; support is entirely optional)
 
@@ -17,7 +17,7 @@ Posegraph is a Dalamud plugin with a local AI backend. Pick an image in game, an
 3D body pose with Meta's [SAM 3D Body](https://github.com/facebookresearch/sam-3d-body), retargets it onto the
 FFXIV skeleton of your race, and the plugin applies it to your GPose actor through [Brio](https://github.com/Etheirys/Brio).
 
-**Even if you'd rather not use pose recognition, Posegraph gives you a powerful lighting workspace with plenty of presets.** (See [tutorial section 14: Lighting](docs/tutorial/README.md#14-lighting).)
+**Even if you'd rather not use pose recognition, Posegraph gives you a powerful lighting workspace with plenty of presets.** (See [Lighting in the tutorial](https://extrant.github.io/posegraph/guide/en/lighting/).)
 
 ```
 Posegraph plugin (in game, ImGui)  ── HTTP (127.0.0.1) ──►  Posegraph backend (local Python)
@@ -138,7 +138,7 @@ and add `Posegraph.dll` under *Dev Plugin Locations*.
 In GPose, open the 3D tab and click *Edit in game*; control points appear on the character. Click to select, drag for free mode;
 with a point selected press G to move or R to rotate, X / Y / Z to lock an axis (first the character's left-right / up-down / front-back,
 again for the bone's own axis, a third time to unlock), and type numbers directly. P pins, M mirrors; undo / redo with the buttons at the top.
-*Done* saves into the image's corrections. The in-plugin *Tutorial* and [sections 18–19 of the tutorial](docs/tutorial/README.md#18-edit-in-game-pose-editor) cover everything.
+*Done* saves into the image's corrections. The in-plugin *Tutorial* and [pose editor pages of the tutorial](https://extrant.github.io/posegraph/guide/en/editor/) cover everything.
 
 ### Library
 

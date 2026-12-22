@@ -65,8 +65,9 @@ public sealed unsafe class Host : IDisposable
         var fonts = ImGui.GetIO().Fonts;
         // Dalamud 默认 12pt（16px）。不能读 UiBuilder.DefaultFontSizePx：它取游戏里的服务配置，离线时会一直等
         var size = 16f * scale;
-        DefaultFont = fonts.AddFontFromFileTTF(Path.Combine(assets, "NotoSansCJKjp-Medium.otf"), size, ImFontConfigPtr.Null, fonts.GetGlyphRangesChineseFull());
-        IconFont = fonts.AddFontFromFileTTF(Path.Combine(assets, "FontAwesomeFreeSolid.otf"), size, ImFontConfigPtr.Null, Ranges(0xE000, 0xF8FF, 0));
+        DefaultFont = fonts.AddFontFromFileTTF(Path.Combine(assets, "NotoSansCJK-Medium.ttc"), size, ImFontConfigPtr.Null,
+                                            Ranges(0x20, 0xFF, 0x2000, 0x206F, 0x2190, 0x22FF, 0x2460, 0x24FF, 0x25A0, 0x26FF, 0x3000, 0x30FF, 0x31F0, 0x31FF, 0x4E00, 0x9FAF, 0xFF00, 0xFFEF, 0));
+        IconFont = fonts.AddFontFromFileTTF(Path.Combine(assets, "FontAwesome710FreeSolid.otf"), size, ImFontConfigPtr.Null, Ranges(0xE000, 0xF8FF, 0));
         MonoFont = fonts.AddFontFromFileTTF(Path.Combine(assets, "Inconsolata-Regular.ttf"), size, ImFontConfigPtr.Null, fonts.GetGlyphRangesDefault());
         fonts.Build();
         for (var i = 0; i < fonts.Textures.Size; i++)
