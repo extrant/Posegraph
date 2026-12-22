@@ -31,7 +31,7 @@
     {"box": [108, 652, 240, 670], "zh": "识别用时；同一张图再打开直接读缓存", "en": "Recognition time; reopening the same image uses the cache", "box_en": [152, 652, 340, 670]}
   ],
   "tut-3d": [
-    {"box": [108, 138, 206, 158], "zh": "在游戏里编辑：GPose 里直接拖角色身上的点（见第 18 节）", "en": "Edit in game: drag points on the character in GPose (section 18)", "box_en": [152, 138, 250, 158]},
+    {"box": [108, 138, 206, 158], "zh": "在游戏里编辑：GPose 里直接拖角色身上的点", "en": "Edit in game: drag points on the character in GPose", "box_en": [152, 138, 250, 158]},
     {"box": [210, 138, 268, 158], "zh": "编辑器教程", "en": "Editor tutorial", "box_en": [254, 138, 330, 158]},
     {"at": [121, 182], "zh": "保存修正：偏移和调整页的数值跟着这张图走", "en": "Save correction: offsets and tuning values stay with this image", "at_en": [165, 182], "dir": "left"},
     {"at": [555, 182], "zh": "删除保存的修正：放在最右边，免得误点", "en": "Delete the saved correction: kept on the far right so it isn't hit by accident", "dir": "left"},
@@ -42,7 +42,7 @@
   ],
   "tut-tuning": [
     {"at": [121, 148], "zh": "保存修正：这张图调好的值存进这张图", "en": "Save correction: keep this image's values", "at_en": [165, 148]},
-    {"box": [108, 170, 558, 193], "zh": "面部表情（测试），见第 12 节", "en": "Facial expressions (beta), see section 12", "box_en": [152, 170, 558, 193]},
+    {"box": [108, 170, 558, 193], "zh": "面部表情（测试）：套用这张图的表情", "en": "Facial expressions (beta): apply this image's expression", "box_en": [152, 170, 558, 193]},
     {"at": [160, 210], "zh": "预设：照片 / 插画（插画的颈、头幅度更小）", "en": "Preset: photo / illustration (smaller neck and head)", "at_en": [204, 210]},
     {"at": [238, 210], "zh": "全部恢复默认", "en": "Restore all defaults", "at_en": [282, 210], "dir": "right"},
     {"at": [371, 471], "zh": "幅度：1 = 照片原样，<1 收敛，>1 夸张。右键恢复默认", "en": "Amplitude: 1 = as in the photo, <1 calmer, >1 stronger. Right-click to reset", "at_en": [400, 471]}
