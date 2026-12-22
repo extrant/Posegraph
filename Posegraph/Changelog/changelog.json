@@ -5,6 +5,40 @@
   },
   "entries": [
     {
+      "version": "0.10.0",
+      "date": "2026-12-22",
+      "title": {
+        "zh": "新增「表情」页和自动构图，识别更稳，修掉一批丢数据、卡死的问题",
+        "en": "New Expression page and Auto compose, steadier recognition, and a round of data-loss and freeze fixes"
+      },
+      "items": {
+        "zh": [
+          "新增「表情」页：从另一张图只取表情，换到角色脸上，身体姿势不动；能调强度、分项和左右翻转，结果可以存进图库的「表情」分类",
+          "构图页新增「自动构图」：按角色现在的姿势自动选景别、角度和焦距，并避开墙；不喜欢就点「换一个」，「还原镜头」随时放回去",
+          "识别：手腕更稳；大图和半身俯拍也能找到地面扶正；补上贴身双人照里漏掉的人；跪坐、俯卧时脚不再被拧转",
+          "新增提示：肢体被挡住、姿势是猜的，俯拍没能扶正（可一键扶正），手在照片里太小",
+          "灯光、复刻镜头、片段播放补上角色身高：以前身高偏离默认的角色，灯和镜头会偏",
+          "和 Brio 配合：Brio 里有残留的 IK 或旧调整时，套姿势不再歪；「在 Brio 里改了骨骼」不再误报；「还原」回到第一次应用前的姿势",
+          "不再丢数据：重算片段不会盖掉同名片段，撤销不会串片段，编辑到一半退出 GPose 会自动存进修正，图库索引损坏能从备份恢复，后端更新失败会换回旧版",
+          "不再卡死：端口被占、视频识别时后端断线、声音设备出错",
+          "灯光方案可以按卡片或按钮显示；存自己的方案会带上整体亮度和冷暖；剪切板能直接粘贴浏览器和资源管理器里复制的图片",
+          "这次后端也要更新。以前识别过的图要点「重新识别」，才会用上新的识别效果"
+        ],
+        "en": [
+          "New Expression page: takes only the expression from another image and puts it on your character without touching the body; strength, per-part switches and mirroring, and results can be saved to the \"Expression\" category of the library",
+          "New \"Auto compose\" on the Composition page: picks the framing, angle and focal length for the current pose and avoids walls; \"Try another\" gives a different shot and \"Restore camera\" puts the camera back",
+          "Recognition: steadier wrists; large images and half-body shots from above now find the ground and are straightened; people missed in close two-person photos are picked up; feet no longer twist when kneeling or lying face down",
+          "New hints: a limb is hidden and its pose is a guess, a shot from above could not be straightened (one click fixes it), the hands are too small in the photo",
+          "Lighting, camera matching and clip playback now account for the character's height; lights and camera used to be off for characters far from the default height",
+          "Brio: poses no longer come out bent when Brio still has old IK or adjustments on the character; no more false \"bones changed in Brio\" notices; \"Restore\" returns to the pose from before the first apply",
+          "No more lost data: recalculating a clip no longer overwrites another with the same name, undo stays with its own clip, leaving GPose in the middle of an edit saves it as a correction, a damaged library index is restored from a backup, and a failed backend update goes back to the old version",
+          "No more getting stuck when the port is taken, the backend drops during video recognition, or the sound device fails",
+          "Lighting setups can be shown as cards or buttons; your own setups keep overall brightness and warmth; the clipboard accepts images copied from browsers and File Explorer",
+          "The backend needs updating this time. For images you recognized before, use \"Recognize the current image again\" to get the new recognition"
+        ]
+      }
+    },
+    {
       "version": "0.9.5",
       "date": "2026-12-20",
       "title": {

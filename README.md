@@ -41,15 +41,15 @@ Posegraph plugin (in game, ImGui)  ── HTTP (127.0.0.1) ──►  Posegraph 
 - **Image library**: import, organize with folders / tags / favorites, batch recognition with a cache, save to the Brio pose library.
 - **Several characters at once** (character list): bind one image to each GPose character and apply them all.
 - **Extra views**: attach other angles of the same pose to fix the front/back depth a single photo can't tell.
-- **Plausibility hints** with one-click fixes, based on ranges sampled from in-game animations.
+- **Plausibility hints** with one-click fixes, based on ranges sampled from in-game animations; limbs hidden in the photo are pointed out too.
 - **Hand contact compensation**: hands touching the head / chest / hips stay in contact even when your race's
   proportions differ from the person in the photo; elbows stay pure hinges.
 - **Camera matching**: reproduces the photo's camera angle, distance and field of view in GPose; depth (MoGe-2) helps estimate the focal length and the floor.
 - **Facial expressions (beta)**: the photo's expression becomes the game's face bones, at the photo's actual amount and within the game's limits;
-  eyelids, brows, mouth, jaw and gaze can be tuned separately, and face capture also corrects the head direction.
+  eyelids, brows, mouth, jaw and gaze can be tuned separately, and face capture also corrects the head direction. The Expression page takes only the expression from another image and leaves the body alone.
 - **Keep Brio edits in the library**: bones you change in Brio after applying become this image's correction in one click.
 - **Lighting** (works without pose recognition): 53 one-click setups (portrait / cinematic / scenes, searchable, with a ball previewing each on a face) plus "Match the photo" (estimates the key light and colors from the photo), placed around the character and camera with full-body coverage and saved with gallery images; drag lights right in the game view or in the 3D lighting window; point, spot, area and tube lights plus fixtures such as softbox, beauty dish, window light and practical light, with per-light falloff, shadows and highlights and effects such as flicker, pulse, strobe and lightning; several people can share one set of lights or get one each (with any set adjustable on its own); lights take any color, and spot / area lights can carry a gobo that casts windows, stained glass, leaves and more (slide position, size, tilt and blur adjustable, with a second layer, 27 blend modes, your own images and GIFs).
-- **Framing and screenshots**: framing guide, guides, equivalent full-frame focal length, photo overlay, one-click screenshots of the game's own render.
+- **Framing and screenshots**: one-click auto compose, framing guide, guides, equivalent full-frame focal length, photo overlay, one-click screenshots of the game's own render.
 - **Video motion (beta)**: recognizes the motion, expressions and camera movement of a video frame by frame and plays it in GPose (camera-following or walking through the scene, several camera styles); several people at once; timeline corrections (keep bones changed in Brio as keyframes, copy and paste them to other frames); the video's music in sync.
 - **Pose in the game**: *Edit in game* on the 3D tab lets you drag control points on the character in GPose — IK for hands and feet,
   elbow / knee direction, waist / chest / head turning, fingers, gaze; G to move / R to rotate, X / Y / Z axis lock (global or the bone's

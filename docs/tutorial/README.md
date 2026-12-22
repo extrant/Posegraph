@@ -100,10 +100,11 @@ The navigation is on the left:
 - **Characters**: one image per character, or the people in one group photo shared between several characters ([section 10](#10-several-characters-the-character-list)).
 - **Composition**: framing guide, photo reference and screenshots ([section 15](#15-framing-and-screenshots)).
 - **Video**: video motion ([section 16](#16-video-motion-beta)).
+- **Expression**: take only the expression from another image and put it on your character ([section 12](#12-facial-expressions-beta)).
 - **Lighting** and **Library**: the two items with ↗ are separate windows; click to open or close them and keep them next to the main window ([section 14](#14-lighting), [section 8](#8-image-library)).
 - At the bottom: **Support** (community & support, see [section 22](#22-community--support)), **Settings** and the **status dot** (see the previous section).
 
-Characters, Composition and Video have **Pop out** at the top right to turn them into their own window next to the Recognize page;
+Characters, Composition, Video and Expression have **Pop out** at the top right to turn them into their own window next to the Recognize page;
 a popped-out window has a "Back to main window" button in its title bar. When the main window is narrow the navigation shows icons only.
 
 On the Recognize page the top row holds tools (recognize again, save to library, extra views); the second row picks the **character to pose**,
@@ -162,6 +163,15 @@ Tips:
 ![Hints tab](images/en/tut-hints.png)
 
 Lists joints outside the usual in-game range; red is more serious than yellow. The buttons below apply the suggested amplitude.
+
+Things the photo doesn't show, so the pose is a guess, are listed here too:
+
+- **Hidden in the photo**: this arm or leg can hardly be seen; adjust it by hand if it looks wrong. Limbs that are simply outside the picture get one grey line.
+- **Taken from above / below and not straightened**: the body will lean toward or away from the camera. If the person was upright, click **Straighten** next to it; if they really were bending, ignore it.
+- **Hands very small in the photo**: their orientation may be off; use a larger original if you have one.
+
+Images recognized before this version don't have the "hidden" hint until you recognize them again.
+
 (The screenshot was made offline without a game character, which is why it also says the race could not be determined. You won't see that in game.)
 
 ## 8. Image library
@@ -258,12 +268,29 @@ After matching, the status text at the bottom of the Recognize page shows the ca
 Turns the expression in the photo into the game's face bones: eyes closing or squinting, brows, mouth corners, open or crooked
 mouths and gaze follow the photo's actual amount, up to what each part of the face can move in game, so nothing gets distorted.
 
-1. **The first time**, type `/posegraph facedump` in game (or click "Export game expression data" in the facial expression section)
-   to export the game's own expression animations once (a minute or two).
-2. On the Tuning tab open **Facial expression (test)**, tick **Apply to character**, then apply.
-3. **Per-part weights (recommended)**: eyelids, brows, mouth, jaw and gaze can be tuned separately. Adjust just the part that looks off,
+**The first time**, type `/posegraph facedump` in game (or click "Export game expression data")
+to export the game's own expression animations once (a minute or two).
+
+### Only the expression: the Expression page
+
+For when the pose is done and you just want a different face. Click **Expression** in the main window's left navigation:
+
+1. Pick the character and drop in the image whose expression you want (or browse, or paste from the clipboard). Faces are found automatically; with several
+   faces, click another box on the image. If none is found, or for illustrations, frame the face yourself by dragging a box.
+2. Once a face is found it goes onto the character's face; **the body pose doesn't change**.
+3. Adjust **Strength** and the parts below it; unticked parts keep the character's own look. **Mirror** swaps left and right;
+   **Complete side views** copies the visible half when the far half of a turned face can't be seen.
+4. **Restore expression** puts back the face from before the first apply. After changing the pose, or editing the face in Brio, click **Apply again**.
+5. **Save to library** stores it in the library's "Expression" category (separate from pose images); double-click it later to use it again.
+
+### Together with the pose: the Tuning tab
+
+Uses the expression of the same image the pose came from:
+
+1. On the Tuning tab open **Facial expression (test)**, tick **Apply to character**, then apply.
+2. **Per-part weights (recommended)**: eyelids, brows, mouth, jaw and gaze can be tuned separately. Adjust just the part that looks off,
    which works better than the overall "Strength": e.g. raise "Jaw" if the mouth doesn't open enough, lower "Gaze" if the eyes wander. Right-click a slider to reset it to 1.
-4. **Head follows face**: face capture corrects the head direction, so tilted and turned heads are more accurate. 0.5 by default (half each);
+3. **Head follows face**: face capture corrects the head direction, so tilted and turned heads are more accurate. 0.5 by default (half each);
    0 uses only the whole-body recognition, 1 follows the face fully. This works even with expressions off, and shows how far the face and the recognized head differ.
 
 Not possible yet: sticking out the tongue (the game's animations never move it, and face capture can't measure it); a one-eyed wink and a
@@ -419,6 +446,8 @@ Click **Composition** in the main window's left navigation; **Pop out** at the t
 
 ![Composition and screenshots](images/en/tut-composition.png)
 
+- **Auto compose** looks at the character's current pose and picks the framing, angle and focal length, avoiding walls. It only moves the camera, never the character.
+  **Try another** gives a different kind of shot; **Restore camera** puts back the camera from before the first auto shot. To choose and fine-tune shots yourself, open **Pick the shot yourself** below.
 - **Show framing guide** draws a frame of the chosen aspect ratio over the game, dims the outside and can add guides such as the rule of thirds; switch between landscape and portrait.
 - **Fit to photo** takes the ratio and orientation from the photo; with the photo ratio you can still force landscape or portrait (the ratio is flipped and part of the photo is cropped). "Photo reference" overlays the photo inside the frame so you can line up the camera; you can also overlay the skeleton recognized from it.
 - In GPose it shows and sets the **equivalent full-frame focal length** (the 35 mm, 85 mm photographers talk about).
