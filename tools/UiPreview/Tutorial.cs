@@ -111,6 +111,95 @@ public static class Tutorial
             }
             app.Shot(path, Draw, [name]);
         };
+        // 3D 页选中一个关节：旋转环和下面的微调滑杆（接在 tut-image 后面）
+        scenes["tut-rings"] = (app, path) =>
+        {
+            PrepareMain(app, 1);
+            var view = App.Get<Scene3D>(app.Main, "_stickView")!;
+            (view.Yaw, view.Pitch) = (-0.6f, 0.2f);
+            App.Set(app.Main, "_selected", "j_ude_a_l");
+            app.Shot(path, () => DrawMain(app), [app.Main.WindowName], frames: 6);
+            App.Set(app.Main, "_selected", null!);
+        };
+        // 构图页：假镜头、假角色，自动构图已经摆好的样子
+        scenes["tut-composition"] = (app, path) =>
+        {
+            App.FakeActors = Demo.Actors;
+            app.Gposing = true;
+            app.Config.FrameShow = true;
+            app.Config.FrameGuides = 1;
+            CompositionCheck.Setup(app, "auto");
+            app.Main.IsOpen = true;
+            app.Main.Position = new Vector2(40, 40);
+            app.Main.Size = MainSize;
+            app.Main.SizeCondition = ImGuiCond.Always;
+            app.Main.ShowPage(MainWindow.Page.Composition);
+            Demo.WaitBackend(app, () => DrawMain(app));
+            for (var i = 0; i < 10; i++) { Host.Current.Frame(() => DrawMain(app)); Thread.Sleep(50); }
+            app.Shot(path, () => DrawMain(app), [app.Main.WindowName], frames: 4);
+            CompositionCheck.Camera = null;
+            app.Main.ShowPage(MainWindow.Page.Recognize);
+        };
+        // 合并模式：双人示例图自动初稿、识别好、分给两个角色（左边识别页，右边弹出的角色窗口）
+        scenes["tut-merge"] = (app, path) =>
+        {
+            PrepareMain(app, 0);
+            app.Main.Size = new Vector2(460, 480);
+            app.Config.SplitMerge = true;
+            app.Config.SplitDock = true;   // 贴在主窗口右边
+            app.Split.IsOpen = true;
+            app.Split.Position = new Vector2(510, 40);
+            app.Split.Size = new Vector2(400, 480);
+            app.Split.PositionCondition = app.Split.SizeCondition = ImGuiCond.Always;
+            App.Set(app.Main, "_actors", Demo.Actors);   // 左上角的角色下拉框读的是这个字段
+            void Draw() { DrawMain(app); Host.DrawWindow(app.Split); }
+            void Until(Func<bool> done, string what)
+            {
+                var end = DateTime.UtcNow.AddSeconds(60);
+                while (!done())
+                {
+                    if (DateTime.UtcNow > end) throw new TimeoutException(what);
+                    Host.Current.Frame(Draw);
+                    Thread.Sleep(50);
+                }
+            }
+            Demo.Open(app, Demo.Image("kalaripayattu"), Draw);
+            app.Main.AutoDraft();
+            Until(() => !app.Main.Drafting && app.Main.Paint is not null, "自动初稿");
+            app.Masks.IsOpen = false;
+            Until(() => !app.Main.Recognizing && app.Main.People.Count >= 2, "识别");
+            if (app.Main.People.Any(p => p.Human is null))
+            {
+                app.Main.RecognizePeople();
+                Until(() => !app.Main.Recognizing && app.Main.People.All(p => p.Human is not null), "识别每个人");
+            }
+            for (var i = 0; i < Math.Min(app.Main.People.Count, Demo.Actors.Length); i++) app.Main.SetPersonActor(app.Main.People[i], Demo.Actors[i].Index);
+            for (var i = 0; i < 60; i++) { Host.Current.Frame(Draw); Thread.Sleep(50); }
+            app.Shot(path, Draw, [app.Main.WindowName, app.Split.WindowName], frames: 4);
+            app.Split.IsOpen = false;
+            app.Config.SplitMerge = false;
+        };
+        // 表情页：示例图里的侧脸，已经找到脸
+        scenes["tut-expression"] = (app, path) =>
+        {
+            App.FakeActors = Demo.Actors;
+            app.Gposing = true;
+            var w = app.Expression;
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            w.IsOpen = true;
+            w.Position = new Vector2(40, 40);
+            w.Size = new Vector2(460, 700);
+            w.SizeCondition = ImGuiCond.Always;
+            var refresh = typeof(MainWindow).GetMethod("RefreshActors", flags)!;
+            void Draw() { app.Main.PollBackendIfHidden(); refresh.Invoke(app.Main, null); Host.DrawWindow(w); }
+            for (var i = 0; i < 30; i++) { Host.Current.Frame(Draw); Thread.Sleep(100); }
+            App.Set(w, "_actor", Demo.Actors[0].Index);
+            App.Set(w, "_actorPicked", true);
+            typeof(ExpressionWindow).GetMethod("OpenFile", flags)!.Invoke(w, [Demo.Image("lean-wall")]);
+            for (var i = 0; i < 60; i++) { Host.Current.Frame(Draw); Thread.Sleep(100); }
+            app.Shot(path, Draw, [w.WindowName], frames: 6);
+            w.IsOpen = false;
+        };
         scenes["tut-changelog"] = (app, path) =>
         {
             app.Update.IsOpen = true;

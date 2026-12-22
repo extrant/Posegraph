@@ -42,13 +42,14 @@ python annotate.py shots_zh ..\..\docs\tutorial\images\zh --lang zh
 `tut-editor` 要一份姿势：环境变量 `POSEGRAPH_SKELETON`（骨架 JSON，含 names / parents）和 `POSEGRAPH_POSE`（Brio 姿势文件）。
 
 英文把 `zh` 换成 `en`。`--demo` 用临时目录里的图库和识别缓存（不碰自己的图库，个人图片不会被拍进教程），GPose 里放几个假角色。
-`tut-image` 要在 `tut-3d`、`tut-tuning`、`tut-hints`、`tut-split` 之前（它们沿用同一个识别结果）。
+`tut-image`、`tut-split` 自己的图已经换成动画，`tut-image` 仍要在 `tut-3d`、`tut-tuning`、`tut-hints`、`tut-split` 之前（它们沿用同一个识别结果）。
 `tut-idle`（转换为 idle 窗口）离线没有游戏的 Havok：青色是后端真实算出的姿势，灰色「原版」是骨架绑定姿势放下手臂的示意站姿。
 
 主窗口的另外几页和灯光（不用标注，直接拷进 `docs/tutorial/images/<语言>`）：
 
-- `main-composition` → `tut-composition.png`，`main-status`（状态点弹出层，后端没连上的样子）→ `tut-status.png`；单独跑，和 `tut-*` 一起跑会碰到游戏镜头的空指针
-- `lighting`（`LIGHTING_H=680`）→ `tut-lighting.png`；`lighting-color` 的 `-rgb.png` → `tut-light-color.png`
+- `tut-composition`（假镜头，自动构图已经摆好的样子）、`main-status`（状态点弹出层，后端没连上的样子）→ `tut-status.png`；都单独跑，和别的 `tut-*` 一起跑会碰到游戏镜头的空指针
+- `tut-rings`（3D 页选中关节）、`tut-expression`（表情窗口）接在 `tut-image` 后面跑；`tut-merge`（合并模式，双人示例图）单独跑，都要后端在线
+- `lighting`（`LIGHTING_H=680 LIGHTING_RIG_COLLAPSED=1`，方案收成一行）→ `tut-lighting.png`
 - `lighting`（`LIGHTING_H=680 LIGHTING_GOBO=pick`）截出下面的遮罩片窗口 → `tut-gobo.png`；`gobo-window`（`GOBO_H=520`）的 `-adjust.png`、`-layers.png` → `tut-gobo-adjust.png`、`tut-gobo-layers.png`。
   遮罩片缩略图离线要 `GOBO_PNG_DIR`（游戏贴图转成的 PNG）和 `GOBO_CUSTOM_DIR`（自定义图片）
 
@@ -64,6 +65,7 @@ dotnet run -c Release -- clip-joint --demo ..\..\docs\tutorial\images --display 
 ```
 
 - 环境变量 `CLIP_FFMPEG` 是 ffmpeg.exe 的路径；`CLIP_STILL=1` 只出静态帧，用来核对位置
+- `clip-first-pose`、`clip-library`、`clip-split` 用 `--display 1800x1100`，要后端在线；先预加载模型，再设 `DEMO_FRESH=1` 清掉示例图的识别缓存，才录得到「识别中」。「应用」没有游戏角色可用，录像里等一会儿就当成功
 - `clip-joint` 要后端在线；`clip-gobo` 要 `GOBO_CUSTOM_DIR`；英文的 `clip-light-rigs` 要 `CLIP_TAB=80,105`（「电影感」页签的位置）
 
 ## 横幅

@@ -19,6 +19,9 @@ public static class Demo
     public const string BackendDir = @"D:\Posegraph-Backend\backend";
     public const string Python = @"D:\Posegraph-Backend\python\python.exe";
 
+    /// <summary>图库里那个示例文件夹的名字。</summary>
+    private static string FolderName => Posegraph.Loc.Lang == "en" ? "References" : "动作参考";
+
     public static readonly (int Index, string Name)[] Actors = [(201, "Aria Moonshade"), (202, "Kael Ironwood"), (203, "Lumi Starwhisper")];
 
     private static readonly BindingFlags Field = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -30,14 +33,16 @@ public static class Demo
         var cache = Path.Combine(Root, "Cache");
         // 图库每次重建；识别缓存保留（第二种语言、重拍时不用再跑模型）
         if (Directory.Exists(images)) Directory.Delete(images, true);
-        Directory.CreateDirectory(Path.Combine(images, Posegraph.Loc.T("动作参考")));
+        // DEMO_FRESH=1：连识别缓存也重来（录「识别」的动画时用）
+        if (Environment.GetEnvironmentVariable("DEMO_FRESH") == "1" && Directory.Exists(cache)) Directory.Delete(cache, true);
+        Directory.CreateDirectory(Path.Combine(images, FolderName));
         Directory.CreateDirectory(cache);
         foreach (var file in Directory.GetFiles(samples, "sample-*.jpg"))
         {
             var name = Path.GetFileNameWithoutExtension(file)["sample-".Length..];
             File.Copy(file, Path.Combine(images, name + ".jpg"));
         }
-        File.Copy(Path.Combine(images, "kalaripayattu.jpg"), Path.Combine(images, Posegraph.Loc.T("动作参考"), "kalaripayattu.jpg"));
+        File.Copy(Path.Combine(images, "kalaripayattu.jpg"), Path.Combine(images, FolderName, "kalaripayattu.jpg"));
         var lib = app.Main.Library;
         typeof(ImageLibrary).GetField("<Root>k__BackingField", Field)!.SetValue(lib, images);
         typeof(ImageLibrary).GetField("<CacheDir>k__BackingField", Field)!.SetValue(lib, cache);

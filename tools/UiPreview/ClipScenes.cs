@@ -18,6 +18,7 @@ namespace UiPreview;
 public static class ClipScenes
 {
     private const int Fps = 30;
+    private const int LastFrame = int.MaxValue;   // 封面用最后一帧
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
     private static bool Still => Environment.GetEnvironmentVariable("CLIP_STILL") == "1";
 
@@ -35,6 +36,8 @@ public static class ClipScenes
         private byte[] _last = [];
         private int _frames;
         public Vector2 Mouse;
+        /// <summary>鼠标旁边写着的按键（比如按住 Shift 时），空着不写。</summary>
+        public string Key = "";
 
         public Clip(string path, Action draw, Func<(Vector2, Vector2)> rect, bool cursor = true, Func<bool>? busy = null, int posterFrame = 0)
             => (_path, _draw, _rect, _cursor, _busy, _posterFrame) = (path, draw, rect, cursor, busy, posterFrame);
@@ -49,6 +52,11 @@ public static class ClipScenes
             Vector2 P(float x, float y) => Mouse + new Vector2(x, y) * s;
             dl.AddTriangleFilled(P(0, 0), P(0, 19), P(13.5f, 13.5f), 0xFF000000);
             dl.AddTriangleFilled(P(1.5f, 3.5f), P(1.5f, 15.5f), P(10.3f, 12.2f), 0xFFFFFFFF);
+            if (Key.Length == 0) return;
+            var size = ImGui.CalcTextSize(Key);
+            var at = P(18, 14);
+            dl.AddRectFilled(at, at + size + new Vector2(14, 8) * s, 0xFFF0F0F0, 5 * s);
+            dl.AddText(at + new Vector2(7, 4) * s, 0xFF181210, Key);
         }
 
         public void Step()
@@ -85,6 +93,7 @@ public static class ClipScenes
             }
             _last = pixels;
             _frames++;
+            Interlocked.Increment(ref _tick);
         }
 
         private void Save(SKImage image)
@@ -121,9 +130,28 @@ public static class ClipScenes
         public void Up() { Host.Current.MouseDown[0] = false; Step(); }
         public void Click() { Down(); Hold(0.1f); Up(); }
 
+        public void RightClick()
+        {
+            Host.Current.MouseDown[1] = true;
+            Hold(0.1f);
+            Host.Current.MouseDown[1] = false;
+            Step();
+        }
+
+        /// <summary>等后端真的算完，最多录 seconds 秒；等待的部分加速一倍播。</summary>
+        public void Until(Func<bool> done, float seconds)
+        {
+            for (var i = 0; i < seconds * Fps && !done(); i++) { Step(); Thread.Sleep(2000 / Fps); }
+        }
+
         public void Dispose()
         {
             Host.Current.MouseDown[0] = false;
+            if (_posterFrame == LastFrame && _last.Length > 0)
+            {
+                using var image = SKImage.FromPixelCopy(new SKImageInfo(_crop.Width, _crop.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul), _last, _crop.Width * 4);
+                Save(image);
+            }
             if (_ffmpeg is not null)
             {
                 _ffmpeg.StandardInput.Close();
@@ -264,6 +292,92 @@ public static class ClipScenes
             clip.Hold(0.4f);
         };
 
+        // 摆出第一个姿势：从图库拖一张图进来 → 识别 → 两条骨架线 → 应用
+        scenes["clip-first-pose"] = (app, path) =>
+        {
+            var draw = MainAndLibrary(app, new Vector2(440, 500), MainWindow.Page.Recognize);
+            app.SelectTab(0);
+            app.Main.LibraryDragged = () => app.Library.DraggedImages.ToArray();
+            using var clip = new Clip(path, draw, Windows(app.Main.WindowName, app.Library.WindowName), posterFrame: LastFrame);
+            clip.Mouse = At("CLIP_FROM", new(1000, 640));
+            clip.Hold(0.4f);
+            Drag(clip, TileAt["lean-wall"], At("CLIP_DROP", new(390, 390)));
+            bool Busy() => App.Get<bool>(app.Main, "_recognizing") || App.Get<bool>(app.Main, "_rtBusy") || App.Get<object?>(app.Main, "_result") is null;
+            clip.Until(() => !Busy(), 6);
+            clip.Hold(1.2f);
+            clip.Move(At("CLIP_APPLY", new(118, 706)), 0.7f);
+            clip.Click();
+            clip.Hold(1.5f);
+        };
+
+        // 图库：点一张、按住 Shift 点另一张，中间的一起选上 → 右键「识别」→ 识别过的右上角出现绿勾
+        scenes["clip-library"] = (app, path) =>
+        {
+            App.FakeActors = Demo.Actors;
+            app.Gposing = true;
+            app.Library.IsOpen = true;
+            app.Library.Position = new Vector2(20, 20);
+            app.Library.Size = new Vector2(660, 420);
+            app.Library.SizeCondition = ImGuiCond.Always;
+            void Draw() { app.Main.PollBackendIfHidden(); Host.DrawWindow(app.Library); }
+            for (var i = 0; i < 60; i++) { Host.Current.Frame(Draw); Thread.Sleep(60); }
+            ImGui.GetIO().DeltaTime = 1f / Fps;
+            using var clip = new Clip(path, Draw, Windows(app.Library.WindowName), posterFrame: LastFrame);
+            clip.Mouse = At("CLIP_FROM", new(700, 560));
+            clip.Hold(0.3f);
+            clip.Move(TileAt["lean-wall"], 0.6f);
+            clip.Click();
+            clip.Hold(0.2f);
+            clip.Key = "Shift";
+            clip.Move(TileAt["arms-open"], 0.6f);
+            ImGui.GetIO().AddKeyEvent(ImGuiKey.ModShift, true);
+            clip.Click();
+            ImGui.GetIO().AddKeyEvent(ImGuiKey.ModShift, false);
+            clip.Key = "";
+            clip.Hold(0.3f);
+            clip.RightClick();
+            clip.Hold(0.4f);
+            clip.Move(clip.Mouse + Env("CLIP_MENU", new(60, 20)) * Host.Current.Scale, 0.5f);
+            clip.Hold(0.2f);
+            clip.Click();
+            clip.Move(At("CLIP_FROM", new(700, 560)), 0.6f);
+            clip.Until(() => !app.Main.Recognition.Busy, 12);
+            clip.Hold(1.2f);
+        };
+
+        // 角色列表：从图库把图拖到两个角色的格子里，再点「全部应用」
+        scenes["clip-split"] = (app, path) =>
+        {
+            var draw = MainAndLibrary(app, new Vector2(440, 420), MainWindow.Page.Characters);
+            using var clip = new Clip(path, draw, Windows(app.Main.WindowName, app.Library.WindowName), posterFrame: 78);
+            clip.Mouse = At("CLIP_FROM", new(1000, 560));
+            clip.Hold(0.4f);
+            Drag(clip, TileAt["lean-wall"], SlotAt[Demo.Actors[0].Index]);
+            Drag(clip, TileAt["arms-open"], SlotAt[Demo.Actors[1].Index]);
+            clip.Move(At("CLIP_ALL", new(185, 572)), 0.6f);
+            clip.Click();
+            clip.Hold(2.6f);
+        };
+
+        // 灯光选颜色：点常用色，小球和 3D 布光里的光跟着变
+        scenes["clip-light-color"] = (app, path) =>
+        {
+            void Draw() { Host.DrawWindow(app.LightingWindow); Host.DrawWindow(app.LightingScene); }
+            SetupLighting(app, LightRigs.Builtin.ToList().FindIndex(r => r.Id == "neon"), 600);
+            App.Set(app.LightingWindow, "_openSelected", true);
+            for (var i = 0; i < 12; i++) Host.Current.Frame(Draw);
+            using var clip = new Clip(path, Draw, Windows(app.LightingWindow.WindowName, app.LightingScene.WindowName), posterFrame: 50);
+            clip.Mouse = At("CLIP_FROM", new(420, 420));
+            clip.Hold(0.4f);
+            var first = At("CLIP_SWATCH", new(303, 751));
+            foreach (var i in new[] { 1, 3, 4, 5, 0 })
+            {
+                clip.Move(first + new Vector2(Env("CLIP_STEP", new(30, 0)).X * i * Host.Current.Scale, 0), 0.45f);
+                clip.Click();
+                clip.Hold(0.6f);
+            }
+        };
+
         // 遮罩片：平面预览里拖图案、滚轮改大小、拖旋转
         scenes["clip-gobo"] = (app, path) =>
         {
@@ -318,6 +432,93 @@ public static class ClipScenes
     }
     private static Vector2 GoboPad => Env("CLIP_GOBO_PAD", new Vector2(113, 226));
     private static Vector2 GoboRoll => Env("CLIP_GOBO_ROLL", new Vector2(383, 269));
+
+    /// <summary>录像里的坐标：封面图上的像素（窗口都从 (20,20) 开始，四周留 10）。</summary>
+    private static Vector2 At(string env, Vector2 v) => new Vector2(20) - new Vector2(10 * Host.Current.Scale) + Env(env, v);
+
+    /// <summary>左边主窗口、右边图库，画到缩略图都出来。</summary>
+    private static Action MainAndLibrary(App app, Vector2 main, MainWindow.Page page)
+    {
+        App.FakeActors = Demo.Actors;
+        app.Gposing = true;
+        app.Main.IsOpen = true;
+        app.Main.Position = new Vector2(20, 20);
+        app.Main.Size = main;
+        app.Main.SizeCondition = ImGuiCond.Always;
+        app.Main.ShowPage(page);
+        app.Library.IsOpen = true;
+        app.Library.Position = new Vector2(20 + (main.X + 10) * Host.Current.Scale, 20);
+        app.Library.Size = main with { X = 440 };
+        app.Library.SizeCondition = ImGuiCond.Always;
+        void Draw() { Host.DrawWindow(app.Main); Host.DrawWindow(app.Library); }
+        Demo.WaitBackend(app, Draw);
+        for (var i = 0; i < 60; i++) { Host.Current.Frame(Draw); Thread.Sleep(60); }
+        ImGui.GetIO().DeltaTime = 1f / Fps;
+        FakeApply = true;
+        return Draw;
+    }
+
+    private static void Drag(Clip clip, Vector2 from, Vector2 to)
+    {
+        clip.Move(from, 0.6f);
+        clip.Down();
+        clip.Hold(0.15f);
+        clip.Move(to, 1.0f);
+        clip.Hold(0.2f);
+        clip.Up();
+        clip.Hold(0.4f);
+    }
+
+    /// <summary>现在画出来的图库格子（文件名 → 中心）和角色格子（编号 → 中心）。</summary>
+    private static readonly Dictionary<string, Vector2> TileAt = new();
+    private static readonly Dictionary<int, Vector2> SlotAt = new();
+
+    [HarmonyPatch(typeof(LibraryWindow), "DrawTile")]
+    internal static class TilePatch
+    {
+        private static void Prefix(string[] entries, int index, float tile)
+            => TileAt[Path.GetFileNameWithoutExtension(entries[index])] = ImGui.GetCursorScreenPos() + new Vector2(tile / 2);
+    }
+
+    [HarmonyPatch(typeof(SplitWindow), "DrawRow")]
+    internal static class RowPatch
+    {
+        private static void Prefix(int index) => SlotAt[index] = ImGui.GetCursorScreenPos() + new Vector2(28 * Host.Current.Scale);
+    }
+
+    /// <summary>录像时没有游戏角色：点「应用」只等一会儿就当成功，界面照插件自己的流程走。</summary>
+    internal static bool FakeApply;
+    private static int _tick;
+
+    [HarmonyPatch(typeof(MainWindow), "PushAsync")]
+    internal static class PushPatch
+    {
+        private static bool Prefix(MainWindow __instance, ref Task __result)
+        {
+            if (!FakeApply) return true;
+            typeof(MainWindow).GetMethod("SetStatus", Private)!.Invoke(__instance, [Posegraph.Loc.T("已应用到角色"), PosegraphTheme.Green]);
+            __result = Task.CompletedTask;
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainWindow), nameof(MainWindow.ApplyToActorAsync))]
+    internal static class ApplyActorPatch
+    {
+        private static bool Prefix(ref Task<string?> __result)
+        {
+            if (!FakeApply) return true;
+            __result = Wait();
+            return false;
+        }
+
+        private static async Task<string?> Wait()
+        {
+            var until = Volatile.Read(ref _tick) + 20;
+            while (Volatile.Read(ref _tick) < until) await Task.Delay(1);
+            return null;
+        }
+    }
 
     private static (Vector2 Point, Vector2 Tangent) Ring(App app, Scene3D view, string bone, int axis)
     {
