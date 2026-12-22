@@ -101,5 +101,10 @@ public sealed class BackendProcess : IDisposable
         while (_log.Count > MaxLogLines && _log.TryDequeue(out _)) { }
     }
 
-    public void Dispose() => Stop();
+    /// <summary>只放掉句柄，后端继续跑（「退出时关闭插件启动的后端」关着时）；要关就先调 Stop。</summary>
+    public void Dispose()
+    {
+        _process?.Dispose();
+        _process = null;
+    }
 }

@@ -94,18 +94,19 @@ public sealed class PoseApplier(IFramework framework, IClientState clientState, 
 
     /// <summary>
     /// 套好的一次姿势。Actor：ApplyAsync 的参数（null 是当时的 GPose 目标）；Index：实际套到的角色；Bones：姿势里有哪些骨骼；
-    /// Restored：套的是备份（还原），不是新姿势。
+    /// Restored：套的是备份（还原），不是新姿势；Foreign：不是主窗口现在开着的那张图（拆分模式给每个角色各套一张）。
     /// </summary>
-    public sealed record AppliedPose(int? Actor, int Index, IReadOnlySet<string> Bones, bool Restored);
+    public sealed record AppliedPose(int? Actor, int Index, IReadOnlySet<string> Bones, bool Restored, bool Foreign = false);
 
     /// <summary>姿势成功套到角色上之后。灯光按新姿势重新摆、从图库恢复灯光、表情跟着头重新放用。</summary>
     public event Action<AppliedPose>? Applied;
 
     /// <summary>冻结动画、等几帧再导入（否则待机动画会让姿势漂移），之后再应用一次。返回错误信息，成功为 null。</summary>
-    public async Task<string?> ApplyAsync(int? actor, string poseJson, bool restored = false) => (await ApplyToAsync(actor, poseJson, restored)).Error;
+    public async Task<string?> ApplyAsync(int? actor, string poseJson, bool restored = false, bool foreign = false)
+        => (await ApplyToAsync(actor, poseJson, restored, foreign)).Error;
 
     /// <summary>同 ApplyAsync，另外返回实际套到的角色（ObjectIndex）。</summary>
-    public async Task<(string? Error, int Index)> ApplyToAsync(int? actor, string poseJson, bool restored = false)
+    public async Task<(string? Error, int Index)> ApplyToAsync(int? actor, string poseJson, bool restored = false, bool foreign = false)
     {
         // 开始时就定下是哪个角色：中途切换 GPose 目标，后半段不会套到别人身上
         var (error, index) = await framework.RunOnFrameworkThread<(string?, int)>(() =>
@@ -119,7 +120,7 @@ public sealed class PoseApplier(IFramework framework, IClientState clientState, 
         if (error is not null) return (error, index);
         await framework.DelayTicks(FreezeSettleTicks);
         if (!await WriteAsync(index, poseJson)) return (Loc.T("Brio 应用姿势失败"), index);
-        Applied?.Invoke(new AppliedPose(actor, index, BoneNames(poseJson) ?? [], restored));
+        Applied?.Invoke(new AppliedPose(actor, index, BoneNames(poseJson) ?? [], restored, foreign));
         return (null, index);
     }
 

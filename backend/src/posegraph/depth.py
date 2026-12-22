@@ -19,6 +19,7 @@ from .config import settings
 
 FLOOR_MAX_TORSO_DEG = 45.0  # 按这块面当地面时，人的躯干（髋 → 肩）离「上」不能超过这么多度（实测站着 2~4°、深蹲约 20°；
                             # 误认的面 43~85°）。弯腰、趴下的人会找不到地面：不扶正总比扶错好
+FLOOR_WORSE_DEG = (30.0, 15.0)   # 按这块面扶正后躯干斜过 30°、而且比不扶正还歪 15° 以上，多半是把远处的墙、人连成了一片「地面」
 FLOOR_BODY_HEIGHT = 0.8     # 人要「立」在面上：身体最高处离这块面至少这么高（米；深蹲约 0.9m、坐地上也有 0.9m 左右，
                             # 背景布、墙、飞扑时脚边的树丛只有 0.2~0.7m）
 FLOOR_MIN_SHARE = 0.015     # 地面至少占这么多像素（低分辨率深度图里地面会缩小；有身体高度、躯干检查兜着，可以放宽）
@@ -175,6 +176,117 @@ def distance_ratios(meshes: list[np.ndarray], masks: np.ndarray, photo: PhotoDep
 
 # ---------------------------------------------------------------- 地面
 
+# ---------------------------------------------------------------- 哪条胳膊 / 腿在照片里看不见（识别只能靠猜）
+
+LIMBS = ("l_arm", "r_arm", "l_leg", "r_leg")
+SEEN, HIDDEN, OUT_OF_FRAME = 0.0, 1.0, 2.0
+HIDDEN_SHARE = 0.7          # 小臂和手（小腿和脚）各有这么多面积看不见，才算这条肢体是猜的：手脚看得见时，中间挡住一截也估得准
+HIDDEN_IN_FRONT = (0.15, 0.06)   # 照片在这里比识别的网格近这么多（米；或距离的这个比例，取大的）：前面有别的东西，或者网格
+                                 # 埋进了地面 / 别人身体里。照片深度的尺度有百分之几的误差，人越远差得越多
+HIDDEN_SIDE = 512           # 在这么大的图上判断
+STEEP_VIEW_DEG = 30.0       # 躯干朝镜头方向斜这么多（俯拍 / 仰拍）时，腿的远近误差很大，不拿「前面有东西」当看不见
+
+# 身体分段：（名称, 起点关节, 终点关节）。网格顶点归静止姿势里最近的那一段
+_TRUNK = [("", "root", "c_neck"), ("", "c_neck", "c_head"), ("", "l_clavicle", "l_uparm"), ("", "r_clavicle", "r_uparm"),
+          ("", "root", "l_upleg"), ("", "root", "r_upleg")]
+_LIMB = [("", "uparm", "lowarm"), ("arm", "lowarm", "wrist"), ("hand", "wrist", "middle1"), ("hand", "middle1", "middle3"),
+         ("hand", "index1", "index3"), ("hand", "pinky1", "pinky3"), ("hand", "wrist", "thumb2"),
+         ("", "upleg", "lowleg"), ("leg", "lowleg", "foot"), ("foot", "foot", "ball")]
+_SEGMENTS = _TRUNK + [(f"{s}_{n}" if n else "", f"{s}_{a}", f"{s}_{b}") for s in "lr" for n, a, b in _LIMB]
+_EDGE = {"arm": 0.12, "leg": 0.12, "hand": 0.08, "foot": 0.05}   # 边缘外侧比肢体远这么多（米）算有断层
+
+
+def _vertex_segments(rest_vertices: np.ndarray, rest_joints: np.ndarray, names: list[str]) -> np.ndarray:
+    """每个网格顶点属于 _SEGMENTS 的第几段。"""
+    dist = []
+    for _, a, b in _SEGMENTS:
+        p, q = rest_joints[names.index(a)], rest_joints[names.index(b)]
+        d = q - p
+        t = np.clip((rest_vertices - p) @ d / max(float(d @ d), 1e-9), 0, 1)
+        dist.append(np.linalg.norm(rest_vertices - p - t[:, None] * d, axis=1))
+    return np.argmin(dist, 0)
+
+
+def _front_faces(v: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """朝镜头的三角形。网格是封闭的，背面的一定被正面盖住，不用画，省一半时间。"""
+    a, b, c = v[faces[:, 0]], v[faces[:, 1]], v[faces[:, 2]]
+    return np.einsum("ij,ij->i", np.cross(b - a, c - a), a) < 0
+
+
+def _unseen(part: np.ndarray, body: np.ndarray, photo_z: np.ndarray, in_frame: np.ndarray, edge: float, steep_leg: bool):
+    """一段肢体（part：只画这一段的深度图）里 (出画的比例, 看不见的比例，含出画)。
+    前面有东西时再看边缘：往外一点照片深度突然变远，说明照片里真有这么一条肢体，只是识别的远近差了，不算挡住。"""
+    import cv2
+    from scipy.spatial import cKDTree
+
+    m = np.isfinite(part)
+    n = int(m.sum())
+    if n == 0:
+        return 1.0, 1.0   # 整段都在画布外
+    out = m & ~in_frame
+    by_self = m & in_frame & (body < part - 0.03)
+    front = m & in_frame & ~by_self & (photo_z - part < -np.maximum(HIDDEN_IN_FRONT[0], HIDDEN_IN_FRONT[1] * part))
+    hidden = float((out | by_self).sum()) / n
+    if front.any() and not steep_leg:
+        w = max(3, round(max(in_frame.any(0).sum(), 1) * 0.012))
+        grow = lambda r: cv2.dilate(m.astype(np.uint8), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) > 0
+        ring = grow(w) & ~grow(w - 1) & in_frame & ~np.isfinite(body)
+        fy, fx = np.nonzero(front)
+        ry, rx = np.nonzero(ring)
+        jump = 0.0
+        if len(ry):
+            d, j = cKDTree(np.c_[fy, fx]).query(np.c_[ry, rx])
+            near = d < 2.5 * w
+            if near.sum() > 15:
+                jump = float((photo_z[ry[near], rx[near]] - photo_z[fy[j[near]], fx[j[near]]] > edge).mean())
+        if jump < 0.5:
+            hidden += float(front.sum()) / n
+    return float(out.sum()) / n, hidden
+
+
+def unseen_limbs(meshes: list[np.ndarray], joints: list[np.ndarray], rest_meshes: list[np.ndarray], rest_joints: list[np.ndarray],
+                 names: list[str], photo: PhotoDepth, scale: float, faces: np.ndarray, size) -> list[np.ndarray]:
+    """
+    每个人四条肢体（LIMBS 的顺序）在照片里看不看得见：SEEN / HIDDEN（被自己、别人或东西挡住）/ OUT_OF_FRAME。
+    看不见的肢体识别模型只会按常见姿势猜，给用户提示用，不改姿势。
+    meshes / joints：相机系（已加 cam_t）；size：photo 的 (宽, 高)；scale：照片深度 → 网格尺度。
+    2026-12-22 用 47 张测试图（63 个人）核对：标出 21 条，1 条明显标错（倒立、两腿交叠）。
+    """
+    import cv2
+
+    k = min(1.0, HIDDEN_SIDE / max(size))
+    w, h = max(1, round(size[0] * k)), max(1, round(size[1] * k))
+    pad = w // 2   # 画布四周加边，出画的部分也算得出来
+    canvas = (w + 2 * pad, h + 2 * pad)
+    focal = photo.focal * k
+    z = cv2.resize(np.where(photo.valid, photo.depth, np.nan).astype(np.float32), (w, h), interpolation=cv2.INTER_NEAREST) * scale
+    in_frame = np.pad(np.ones((h, w), bool), pad)
+    z = np.pad(z, pad, constant_values=np.nan)
+    front = [_front_faces(v, faces) for v in meshes]
+    bodies = [mesh_depth(v, faces[f], focal, canvas) for v, f in zip(meshes, front)]
+    nearest = np.min(bodies, 0)
+    out = []
+    for v, j, rv, rj, body, facing in zip(meshes, joints, rest_meshes, rest_joints, bodies, front):
+        own = np.isfinite(body) & (body <= nearest) & np.isfinite(z)
+        fit = float(np.median(body[own] / z[own])) if own.sum() >= 50 else 1.0   # 每个人再单独对一次尺度
+        photo_z = np.where(np.isfinite(z), z * fit, np.where(in_frame, 99.0, np.nan))   # 深度无效的多半是纯色背景、天空：当成很远
+        seg = _vertex_segments(rv, rj, names)[faces]
+        trunk, middle = j[names.index("c_neck")] - j[names.index("root")], (j[names.index("c_neck")] + j[names.index("root")]) / 2
+        steep = abs(trunk @ middle) / (np.linalg.norm(trunk) * np.linalg.norm(middle) + 1e-9) > np.sin(np.radians(STEEP_VIEW_DEG))
+        state = []
+        for limb in LIMBS:
+            side, kind = limb.split("_")
+            parts = []
+            for part in (kind, "hand" if kind == "arm" else "foot"):
+                ids = [i for i, s in enumerate(_SEGMENTS) if s[0] == f"{side}_{part}"]
+                mine = np.isin(seg, ids).all(1) & facing
+                parts.append(_unseen(mesh_depth(v, faces[mine], focal, canvas), body, photo_z, in_frame, _EDGE[part], bool(steep and kind == "leg")))
+            state.append(OUT_OF_FRAME if all(p[0] >= 0.5 for p in parts) else
+                         HIDDEN if all(p[1] >= HIDDEN_SHARE for p in parts) else SEEN)
+        out.append(np.array(state, np.float32))
+    return out
+
+
 def _planes(sample: np.ndarray, up: np.ndarray, count: int, iters: int, tol: float, rng):
     """依次找最大的几个平面（每找到一个就把它的点去掉），法线都朝镜头这边的「上」。返回 [(法线, d, 内点数)]。"""
     near = lambda q, n, d: np.abs(q @ n + d) < tol * np.maximum(1, q[:, 2] / 3)
@@ -238,6 +350,9 @@ def find_floor(photo: PhotoDepth, people: np.ndarray, feet: list[tuple[int, int]
         dist = float(np.min(np.abs(foot @ n + d)))   # 离得最近的脚点（通常是脚尖）；踝、脚跟的点常落在裤腿上，离地二三十厘米
         share = k / len(sample) * len(pts) / total
         tilt = float(np.mean([np.degrees(np.arccos(np.clip(t @ n / (np.linalg.norm(t) + 1e-9), -1, 1))) for t in torsos])) if torsos else 0.0
+        level = float(np.mean([np.degrees(np.arccos(np.clip(t @ up / (np.linalg.norm(t) + 1e-9), -1, 1))) for t in torsos])) if torsos else 0.0
+        if tilt > FLOOR_WORSE_DEG[0] and tilt > level + FLOOR_WORSE_DEG[1]:
+            continue
         tall = max(float(np.percentile(b @ n + d, 99)) for b in bodies) * scale if bodies else FLOOR_BODY_HEIGHT   # 多人时有一个人立在上面就行
         # 脚踩得到、人立得住的平面里取最大的（脚边常有小块台阶、地毯边之类的小平面）
         if share >= FLOOR_MIN_SHARE and dist < 0.15 and tilt < FLOOR_MAX_TORSO_DEG and tall >= FLOOR_BODY_HEIGHT \

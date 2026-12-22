@@ -24,8 +24,10 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
 
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
+#if DEBUG
     private VideoSpike? _spike;
     private VideoSpike Spike => _spike ??= new VideoSpike(framework, clientState, targetManager, brio);
+#endif
     private long _frame;   // 游戏帧号：后端连读相机时据此判断两次读数是不是同一帧（帧率低时按时间间隔判断会误判「已停稳」）
 
     public bool IsRunning => _listener?.IsListening == true;
@@ -95,6 +97,7 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
                 case ("POST", "/camera"):
                     await HandleWriteCamera(ctx);
                     break;
+#if DEBUG
                 case ("POST", "/spike/poses"):
                     await WriteJson(ctx, 200, await Spike.PosesAsync(await ReadBody(ctx)));
                     break;
@@ -110,6 +113,7 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
                 case ("POST", "/spike/brio"):
                     await WriteJson(ctx, 200, await Spike.BrioTimelineAsync(await ReadBody(ctx)));
                     break;
+#endif
                 default:
                     await WriteJson(ctx, 404, new { error = "not found" });
                     break;
@@ -205,7 +209,10 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
             var actor = ResolveActor(actorParam);
             if (actor is null) return (404, Loc.T("{\"error\":\"找不到角色\"}"));
             var json = brio.GetPose(actor);
-            return json is null ? (500, Loc.T("{\"error\":\"Brio 未返回姿势\"}")) : (200, json);
+            if (json?.TrimStart('\uFEFF', ' ', '\r', '\n', '\t') is not ['{', .. var rest]) return (500, Loc.T("{\"error\":\"Brio 未返回姿势\"}"));
+            // 身高系数另外带上（Brio 的模型缩放里没有）：后端复刻镜头要用
+            var height = BrioBridge.Height(actor).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return (200, $"{{\"ModelHeight\":{height}," + rest);
         });
         await WriteRaw(ctx, code, body);
     }

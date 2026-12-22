@@ -328,7 +328,7 @@ public sealed partial class MainWindow
             Tab(0, Loc.T("图像"), DrawImageTab, footer);
             Tab(1, "3D", DrawStickTab, footer);
             Tab(2, Loc.T("调整"), DrawTuningTab, footer);
-            var warnings = _result?.Warnings.Length ?? 0;
+            var warnings = _result?.Warnings.Count(w => w.Level != "note") ?? 0;
             Tab(3, warnings > 0 ? Loc.F("提示 ({0})###warn", warnings) : Loc.T("提示###warn"), DrawWarningsTab, footer);
             _selectTab = null;
             ImGui.EndTabBar();

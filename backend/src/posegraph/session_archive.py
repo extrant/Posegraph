@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import io
 import json
+import zipfile
+import zlib
 
 import numpy as np
 
@@ -53,5 +55,5 @@ def unpack(data: bytes) -> dict:
             return {"name": str(meta["name"]), "image_size": tuple(int(v) for v in meta["image_size"]),
                     "preview_png": z["preview"].tobytes(), "humans": humans,
                     "inference_ms": float(meta["inference_ms"])}
-    except (KeyError, OSError, json.JSONDecodeError, TypeError) as ex:
+    except (KeyError, OSError, EOFError, ValueError, TypeError, AttributeError, zipfile.BadZipFile, zlib.error) as ex:
         raise ValueError(f"存档已损坏：{ex}") from None

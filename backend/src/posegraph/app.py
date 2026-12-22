@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import io
+import re
 import sys
 import threading
 import time
@@ -111,12 +112,14 @@ async def _language(request: Request, call_next):
 
 
 def _load_model() -> None:
+    global _last_used
     with _model_lock:
         if _estimator.loaded:
             return
         _model_state.update(loading=True, error=None)
         try:
             _estimator.load()
+            _last_used = time.monotonic()   # 空闲从加载完算起：加载本身要十几秒，不然可能刚加载好就被释放
         except Exception as ex:  # 显存不足、权重缺失等都要让界面看到
             _model_state["error"] = f"{type(ex).__name__}: {ex}"
             raise
@@ -323,7 +326,7 @@ async def create_session(request: Request, name: str = "image", hold: bool = Fal
                        "bbox": h.bbox, "image_size": np.array(result.image_size),
                        "vertices": h.extra["vertices"], "rest_vertices": h.extra["rest_vertices"],
                        "focal_source": focal_source,
-                       **({"floor": h.extra["floor"]} if "floor" in h.extra else {})})
+                       **{k: h.extra[k] for k in ("floor", "limbs") if k in h.extra}})
     humans = await run_in_threadpool(_refine_hands, rgb, humans)
     session = await run_in_threadpool(_add_session, name, result.image_size, _preview_png(rgb), humans, result.timings_ms["inference"])
 
@@ -335,6 +338,14 @@ async def create_session(request: Request, name: str = "image", hold: bool = Fal
 
 
 DEPTH_WORK_SIDE = 1024   # 深度、遮罩、网格投影在这么大的图上算（原图大时缩小，省时间）
+
+
+def _log(text: str) -> None:
+    """写一行日志。插件重载后后端还在、但接日志的管道已经关了：写不出去就算了，不能让这次识别失败。"""
+    try:
+        print(text, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 def _estimate_with_depth(rgb: np.ndarray, bboxes: np.ndarray, person_masks: np.ndarray | None, known_focal: float | None = None):
@@ -351,7 +362,7 @@ def _estimate_with_depth(rgb: np.ndarray, bboxes: np.ndarray, person_masks: np.n
     try:
         photo = depth.estimate(small, _estimator.active_device or "cpu", None if known_focal is None else known_focal * sc)
     except Exception as ex:   # noqa: BLE001 —— 深度只是辅助：深度模型出问题时照常识别，不让整张图失败
-        print(tr("深度图出错，这次不用深度：{error}", error=f"{type(ex).__name__}: {ex}"), file=sys.stderr, flush=True)
+        _log(tr("深度图出错，这次不用深度：{error}", error=f"{type(ex).__name__}: {ex}"))
         return _estimator.estimate(rgb, bboxes, person_masks, focal=known_focal)
     focal = photo.focal / sc if known_focal is None else known_focal
     faces = _estimator.faces()
@@ -384,15 +395,27 @@ def _estimate_with_depth(rgb: np.ndarray, bboxes: np.ndarray, person_masks: np.n
             if 0 <= x < size[0] and 0 <= y < size[1]:
                 feet.append((int(x), int(y)))
     torsos = [(k[5] + k[6]) / 2 - (k[9] + k[10]) / 2 for k in (np.asarray(h.keypoints_3d)[:, :3] for h in result.humans)]
-    # 网格换到深度图的尺度（depth_scale：深度 × scale = SAM 的米），检查人是不是「立」在找到的面上
-    bodies = [(np.asarray(h.extra["vertices"]) + np.asarray(h.cam_t).reshape(1, 3)) / scale for h in result.humans]
-    plane = depth.find_floor(photo, work, feet, torsos, bodies, scale)
+    # 上面的网格跟着图一起缩小了（× sc），scale 也带着这个比例；下面按 SAM 的米算：深度 × metric = 米。
+    # 不除掉的话，长边超过 DEPTH_WORK_SIDE 的图会把人当成矮了几倍，认不出脚下的地面
+    metric = scale / sc
+    # 网格换到深度图的尺度，检查人是不是「立」在找到的面上
+    bodies = [(np.asarray(h.extra["vertices"]) + np.asarray(h.cam_t).reshape(1, 3)) / metric for h in result.humans]
+    plane = depth.find_floor(photo, work, feet, torsos, bodies, metric)
     if plane is not None:
-        n, d = plane[0], plane[1] * scale
+        n, d = plane[0], plane[1] * metric
         lows = [float(((np.asarray(h.extra["vertices"]) + np.asarray(h.cam_t).reshape(1, 3)) @ n).min() + d) for h in result.humans]
         floor = np.r_[n, d, float(max(lows) < depth.ON_FLOOR)].astype(np.float32)
         for h in result.humans:
             h.extra["floor"] = floor
+    try:   # 哪条胳膊 / 腿看不见，只给提示用：出错不影响识别
+        names, V = load_mhr_rest()[0], lambda x, h: np.asarray(x) + np.asarray(h.cam_t).reshape(1, 3)   # 米
+        limbs = depth.unseen_limbs([V(h.extra["vertices"], h) for h in result.humans], [V(h.joint_coords, h) for h in result.humans],
+                                   [np.asarray(h.extra["rest_vertices"]) for h in result.humans],
+                                   [np.asarray(h.rest_joint_coords) for h in result.humans], names, photo, metric, faces, size)
+        for h, state in zip(result.humans, limbs):
+            h.extra["limbs"] = state
+    except Exception as ex:   # noqa: BLE001
+        _log(f"unseen_limbs: {type(ex).__name__}: {ex}")
     return result
 
 
@@ -494,8 +517,11 @@ def _estimate(data: bytes, hold: bool = False, parallel: bool = False, boxes: st
         result = None
         with _model_lock:
             # 批量并行正在跑时，夹在中间的单张也交给共享模型，内存里不同时放两份模型；
-            # 指定了人物框（合并模式）的请求只走串行（共享模型不接收框）
-            shared = bboxes is None and known_focal is None and (_parallel.wanted(parallel) or not _parallel.close_if_idle())
+            # 指定了人物框（合并模式）的请求只走串行（共享模型不接收框）。
+            # 用照片深度、快速识别时也只走串行：共享模型两样都不带，结果会和单张不同（识别缓存不分是哪种算的），
+            # 而且逐张更快（RTX 4070、游戏开着，8 张图：逐张 6.0 秒，2 路 9.7 秒）
+            same = not (_use_depth and depth.available()) and not getattr(_estimator, "fast", False)
+            shared = bboxes is None and known_focal is None and (_parallel.wanted(parallel and same) or not _parallel.close_if_idle())
             if shared:
                 _estimator.unload()
                 _held = _held or hold
@@ -703,6 +729,8 @@ def session_retarget(sid: str, req: RetargetRequest) -> dict:
     rt = tuning.run(human, s.image_size, req.params, ref, race["code"], reference_lengths=use_lengths,
                     ivcs=ivcs is not False, upright_override=_scene(s).upright)
     warnings, severity = tuning.check(rt, race["code"])
+    fused = req.use_aux and req.person == 0 and s.fused is not None   # 辅助图可能拍到了主图里看不见的肢体，不提示
+    warnings = tuning.hints(human, rt, req.params, limbs=not fused) + warnings
     face_bones, face_info = _face_pose(s, req.person, rt, ref, race["code"], req.params) if req.params.face else ({}, None)
     face_bones = {**face_bones, **_gaze_bones(rt, ref, req.params)}
     out = {"pose": to_brio_pose_json(rt, face_bones), "warnings": warnings, "severity": severity,
@@ -1119,7 +1147,7 @@ class CameraRequest(BaseModel):
 def session_camera(sid: str, req: CameraRequest) -> dict:
     """需要 Posegraph 的 HTTP 服务在运行（插件会调用本接口，本接口再回调插件读写相机）。"""
     from .bridge import BridgeClient
-    from .camera import framing_error, photo_camera_in_world, rotate_target, solve_gpose_camera
+    from .camera import framing_error, model_transform, photo_camera_in_world, rotate_target, solve_gpose_camera
 
     s = _session(sid)
     human, _ = _head_from_face(s, req.person, _human(s, req.person, req.use_aux), req.params)
@@ -1130,9 +1158,7 @@ def session_camera(sid: str, req: CameraRequest) -> dict:
     rt = tuning.run(human, s.image_size, req.params, ref, race["code"],
                     reference_lengths=_reference_lengths(ref, race, False)[0], ivcs=_ivcs(ref, race) is not False,
                     upright_override=_scene(s).upright)
-    model = ref.raw["ModelAbsoluteValues"]
-    vec = lambda v: np.array([float(x) for x in v.split(",")])
-    target = photo_camera_in_world(human, rt, vec(model["Position"]), vec(model["Rotation"]), vec(model["Scale"]),
+    target = photo_camera_in_world(human, rt, *model_transform(ref),
                                    load_mhr_rest()[0], root_rotation_deg=req.params.root_rotation)
     rotate = int(np.sign(req.rotate))
     target = rotate_target(target, rotate)
@@ -1159,6 +1185,18 @@ def _video(vid: str) -> dict:
     if v is None:
         raise HTTPException(404, tr("视频不存在（后端重启过？请重新载入）"))
     return v
+
+
+def _sweep_videos() -> None:
+    """清掉以前几次运行留下的上传副本：后端关掉后就没人记得它们了，会一直占硬盘。
+    只删这里自己起名的文件（12 位编号）、超过一天、这次没在用的。"""
+    for path in VIDEO_DIR.iterdir():
+        try:
+            if (re.fullmatch(r"[0-9a-f]{12}", path.stem) and path.stem not in _videos and path.is_file()
+                    and time.time() - path.stat().st_mtime > 86400):
+                path.unlink()
+        except OSError:
+            pass   # 被占用：下次再清
 
 
 def _forget_video(vid: str) -> None:
@@ -1308,6 +1346,7 @@ async def video_upload(request: Request, name: str = "video") -> dict:
     from . import video
 
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    _sweep_videos()
     vid = uuid.uuid4().hex[:12]
     path = VIDEO_DIR / f"{vid}{Path(name).suffix or '.mp4'}"
     size = 0
@@ -1543,6 +1582,8 @@ def video_job(vid: str, req: VideoJobRequest) -> dict:
         try:
             video.run_job(job, info, _video_estimate, detect_people, _video_retarget, _video_camera, _video_upright, face_hooks,
                           _video_geometry, _video_hands if settings.hand_refine and hands.available() else None)
+            if job.unread_from is not None:
+                warnings.append(tr("视频从第 {t} 秒起读不出画面（文件可能不完整），后面沿用最后识别到的姿势", t=round(job.unread_from, 1)))
             if job.result is not None:
                 _clip_warnings(job.result, face_hooks, warnings)
             job.state = "done"

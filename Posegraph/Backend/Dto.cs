@@ -125,7 +125,9 @@ public sealed record PhotoLighting(bool Found, string Reason, bool Flat = false,
 
 public sealed record Stick(StickJoint[] Joints, Segment[] Mhr);
 
-public sealed record PoseWarning(string Bone, string Level, float Value, float Limit, string Message, string? Group, float? Suggest);
+public sealed record PoseWarning(string Bone, string Level, float Value, float Limit, string Message, string? Group, float? Suggest,
+    string? Kind = null,      // hidden：肢体被挡住、姿势是猜的；out：肢体不在画面里；tilt：可能没扶正；null：关节角度问题
+    float? Pitch = null);     // tilt：整体旋转的俯仰设成这么多度，躯干就回到竖直
 
 /// <summary>后端实际使用的骨架。Source：plugin（插件识别）/ guess（按骨长推断）/ default。</summary>
 public sealed record RaceUsed(string Code, string Name, string Group, bool Validated, string Source, string[] Warnings);

@@ -75,6 +75,9 @@ public sealed class SystemProbe
         }
     }
 
+    private const int NvidiaSmiTimeoutMs = 10_000;   // 笔记本上独显休眠时，正常也要好几秒
+    private int _nvidiaSmiTimeouts;
+
     private bool TryQueryNvidiaSmi(out string name, out int totalMB, out int freeMB)
     {
         name = "";
@@ -86,8 +89,17 @@ public sealed class SystemProbe
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
             })!;
-            var line = p.StandardOutput.ReadLine();
-            p.WaitForExit(3000);
+            // 驱动出问题时 nvidia-smi 会一直不返回：到时间就关掉它，这次改用系统接口读；连着两次就不再问它
+            var read = p.StandardOutput.ReadLineAsync();
+            if (!read.Wait(NvidiaSmiTimeoutMs))
+            {
+                try { p.Kill(true); }
+                catch { }   // 刚好退出了
+                _noNvidiaSmi = ++_nvidiaSmiTimeouts >= 2;
+                return false;
+            }
+            _nvidiaSmiTimeouts = 0;
+            var line = read.Result;
             var parts = line?.Split(',').Select(s => s.Trim()).ToArray();
             if (parts is not { Length: 3 }) return false;
             name = parts[0];

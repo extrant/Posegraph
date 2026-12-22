@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.Loader;
@@ -371,3 +372,4 @@ public sealed class VideoSpike(IFramework framework, IClientState clientState, I
         return sorted[(int)Math.Clamp(Math.Round(p * (sorted.Length - 1)), 0, sorted.Length - 1)];
     }
 }
+#endif

@@ -30,6 +30,8 @@ from typing import Callable
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 
+from .i18n import tr
+
 CUT_SAMPLE_FPS = 6.0
 CUT_THRESHOLD = 0.55      # 相邻采样帧 HSV 直方图相关系数低于这个算切镜
 FADE_SECONDS = 1.0        # 叠化：隔这么久的两帧差得像切镜，中间却是慢慢变过去的
@@ -48,6 +50,7 @@ APPEARANCE_KEEP = 0.9     # 外观模板的更新：每次可靠匹配后 新 = 
 UPRIGHT_SIGMA_SECONDS = 1.5
 FACE_MIN_SIGMA_SECONDS = 0.08   # 表情至少按这么宽的高斯平滑（眨眼约 0.1~0.15 秒，还留得住）
 FPS_CHOICES = (5, 10, 15, 30)
+UNEVEN_FRAMES = 1.0       # 实际时间和「帧号 ÷ 帧率」差过一帧才当成可变帧率
 
 
 @dataclass
@@ -57,9 +60,12 @@ class VideoInfo:
     frame_count: int
     width: int
     height: int
+    stamps: np.ndarray | None = None   # 可变帧率（手机、录屏常见）：每一帧实际在第几秒；帧率固定时为 None
 
     @property
     def duration(self) -> float:
+        if self.stamps is not None:
+            return float(self.stamps[-1]) + 1 / self.fps
         return self.frame_count / self.fps if self.fps > 0 else 0.0
 
     def describe(self) -> dict:
@@ -82,9 +88,49 @@ def open_video(path: Path) -> VideoInfo:
             raise ValueError("no frames")
         if fps <= 0 or fps > 1000:
             fps = 30.0
-        return VideoInfo(path, fps, max(count, 1), w, h)
     finally:
         cap.release()
+    stamps = _uneven_stamps(path, fps)
+    if stamps is not None:   # 这时 OpenCV 报的帧率、帧数对不上时间，按实际的来
+        fps, count = (len(stamps) - 1) / float(stamps[-1]), len(stamps)
+    return VideoInfo(path, fps, max(count, 1), w, h, stamps)
+
+
+def _uneven_stamps(path: Path, fps: float) -> np.ndarray | None:
+    """帧率不固定的视频：每一帧的时间（秒，第一帧为 0）。帧率固定、或读不出来时 None（按「时间 × 帧率」找帧就行）。
+    只拆包不解码，很快。"""
+    try:
+        import av
+
+        with av.open(str(path)) as c:
+            stream = c.streams.video[0]
+            pts = sorted(p.pts for p in c.demux(stream) if p.pts is not None and not p.is_discard)
+            t = (np.array(pts, np.float64) - pts[0]) * float(stream.time_base) if pts else np.zeros(0)
+    except Exception:   # noqa: BLE001 —— 没装 PyAV、格式特殊：照旧按固定帧率
+        return None
+    if len(t) < 3 or t[-1] <= 0 or np.any(np.diff(t) <= 0):
+        return None
+    return t if np.abs(t * fps - np.arange(len(t))).max() > UNEVEN_FRAMES else None
+
+
+def _grab_at(cap, info: VideoInfo, target: int) -> bool:
+    """可变帧率：定位并 grab 到第 target 帧（之后 retrieve 就是它）。定位只是大概准，落点按这一帧自己的时间认。"""
+    import cv2
+
+    back = max(0, target - 1)
+    for seconds in (float(info.stamps[back]), 0.0):
+        cap.set(cv2.CAP_PROP_POS_MSEC, seconds * 1000)
+        if not cap.grab():
+            continue
+        pos = int(np.abs(info.stamps - cap.get(cv2.CAP_PROP_POS_MSEC) / 1000).argmin())
+        if pos > target:   # 落过头了：从头数
+            continue
+        while pos < target:
+            if not cap.grab():
+                return False
+            pos += 1
+        return True
+    return False
 
 
 def read_frame(info: VideoInfo, t: float):
@@ -93,8 +139,11 @@ def read_frame(info: VideoInfo, t: float):
 
     cap = cv2.VideoCapture(str(info.path))
     try:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, _frame_index(info, t))
-        ok, bgr = cap.read()
+        if info.stamps is not None:
+            ok, bgr = cap.retrieve() if _grab_at(cap, info, _frame_index(info, t)) else (False, None)
+        else:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, _frame_index(info, t))
+            ok, bgr = cap.read()
         if not ok:
             raise ValueError("cannot read frame")
         return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
@@ -103,6 +152,8 @@ def read_frame(info: VideoInfo, t: float):
 
 
 def _frame_index(info: VideoInfo, t: float) -> int:
+    if info.stamps is not None:
+        return int(np.abs(info.stamps - t).argmin())
     return int(np.clip(round(t * info.fps), 0, info.frame_count - 1))
 
 
@@ -116,8 +167,17 @@ def iter_frames(info: VideoInfo, times: list[float], stop: Callable[[], bool] = 
     cap = cv2.VideoCapture(str(info.path))
     try:
         pos = targets[0]
-        cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
         frame = None
+        if info.stamps is None:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
+        elif _grab_at(cap, info, pos):
+            ok, bgr = cap.retrieve()
+            if not ok:
+                return
+            pos += 1
+            frame = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        else:
+            return
         for k, target in enumerate(targets):
             if stop():
                 return
@@ -669,6 +729,7 @@ class Job:
     finished: float | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     raw: object | None = None          # Raw：识别的原始结果（换种族重算用）
+    unread_from: float | None = None   # 视频从第几秒起读不出画面（文件不完整、后半段损坏）；都读得出时 None
 
     def describe(self) -> dict:
         elapsed = (self.finished or time.monotonic()) - self.started
@@ -728,20 +789,25 @@ def recognize(job: Job, info: VideoInfo, estimate: Callable, detect_people: Call
     looks: list[list[np.ndarray]] = [[] for _ in range(n)]
     sigs: list[FrameSignature | None] = [None] * n
     seed_looks: list[np.ndarray] = []
+    read = 0
     for k, rgb in iter_frames(info, times, stop):
         detections[k] = detect_people(rgb)
         looks[k] = [appearance(rgb, b) for b in detections[k]]
         sigs[k] = frame_signature(rgb)
         if k == seed:
             seed_looks = [appearance(rgb, p.box) for p in spec.people]
-        job.done = k + 1
+        job.done = read = k + 1
     check()
+    if read <= seed:
+        raise ValueError(tr("视频从第 {t} 秒起读不出画面（文件可能不完整），读不到选人的那一帧", t=round(times[read], 1)))
+    if read < n:
+        job.unread_from = times[read]
     boxes = track(detections, [p.box for p in spec.people], seed, lost_after=max(1, round(LOST_AFTER_SECONDS * spec.fps)),
                   appearances=looks, seed_appearances=seed_looks or None,
                   occluded_after=round(OCCLUDED_SECONDS * spec.fps) if people > 1 else 0)
     if people > 1:
         drop_box_jumps(boxes, max(1, round(BOX_WINDOW_SECONDS * spec.fps)))
-    cuts = find_cuts(sigs, times, spec.fps) if all(s is not None for s in sigs) else []
+    cuts = find_cuts(sigs[:read], times[:read], spec.fps)
     # 切镜：画面突变的帧，和主角的框一下跳开（同一场景换机位、叠化后按外观找回）的帧
     breaks = np.zeros(n, bool)
     for t in cuts:

@@ -26,8 +26,8 @@ public sealed class ClipAudio : IDisposable
     private volatile bool _disposed;
 
     private IntPtr _wave;                         // waveOut 句柄
-    private readonly IntPtr[] _headers = new IntPtr[Blocks];
-    private readonly IntPtr[] _data = new IntPtr[Blocks];
+    private IntPtr[] _headers = new IntPtr[Blocks];
+    private IntPtr[] _data = new IntPtr[Blocks];
     private short[]? _pcm;                        // 片段范围的音乐（已按速度变速），交错立体声
     private (Clip Clip, string Source, float Speed)? _loaded;
     private bool _loading;
@@ -36,6 +36,11 @@ public sealed class ClipAudio : IDisposable
     private long _origin;                         // 最近一次跳位置时从第几个采样开始（声卡的已播位置从这里算）
     private float _gain = 0.8f;
     private volatile bool _jumped = true;         // 要按画面的时刻重新定位
+    private const int StallMs = 1500;             // 声卡的位置这么久不动：设备被拔掉 / 停用了
+    private const int RetryMs = 3000;             // 设备出问题后隔这么久再试一次
+    private long _lastPlayed;                     // 上次看到的播放位置，和它最后一次动的时刻（毫秒）
+    private long _movedAt;
+    private long _retryAt;
 
     public ClipAudio(IFramework framework, ClipPlayer player, Func<BackendClient> client)
     {
@@ -60,6 +65,13 @@ public sealed class ClipAudio : IDisposable
                 return null;
             var played = Played();
             if (played >= _pcm.Length / Channels) return null;   // 音乐比片段短：放完了，画面自己走
+            var now = Environment.TickCount64;
+            if (played != _lastPlayed) (_lastPlayed, _movedAt) = (played, now);
+            else if (now - _movedAt > StallMs)
+            {
+                DeviceFailed();   // 不然画面会一直等着一动不动的声卡
+                return null;
+            }
             return (double)played / Rate * l.Speed;
         }
     }
@@ -100,6 +112,7 @@ public sealed class ClipAudio : IDisposable
         lock (_lock)
         {
             if (_pcm is null || (_running && !_jumped)) return;   // 正在放：音乐是时钟，不追画面
+            if (Environment.TickCount64 < _retryAt) return;       // 声音设备刚出过问题：先让画面自己走
             _jumped = false;
             // 音乐里的位置 = 片段时间 ÷ 速度（变速后的音乐是按速度拉伸过的）
             var want = (long)(_player.Time / speed * Rate);
@@ -152,6 +165,7 @@ public sealed class ClipAudio : IDisposable
         if (!Open()) return;
         waveOutReset(_wave);   // 排着的块都标成完成，已播位置归零
         _origin = _next = Math.Max(0, sample);
+        (_lastPlayed, _movedAt) = (_origin, Environment.TickCount64);
         _running = true;
         Fill();
     }
@@ -197,8 +211,11 @@ public sealed class ClipAudio : IDisposable
                 buffer[k] = (short)Math.Clamp(_pcm[_next * Channels + k] * gain, short.MinValue, short.MaxValue);
             Marshal.Copy(buffer, 0, _data[i], count * Channels);
             WriteHeader(_headers[i], _data[i], count * Channels * 2);
-            waveOutPrepareHeader(_wave, _headers[i], HeaderSize);
-            waveOutWrite(_wave, _headers[i], HeaderSize);
+            if (waveOutPrepareHeader(_wave, _headers[i], HeaderSize) != 0 || waveOutWrite(_wave, _headers[i], HeaderSize) != 0)
+            {
+                DeviceFailed();
+                return;
+            }
             _next += count;
         }
     }
@@ -214,9 +231,11 @@ public sealed class ClipAudio : IDisposable
         if (waveOutOpen(out _wave, WAVE_MAPPER, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0)
         {
             _wave = IntPtr.Zero;
+            _retryAt = Environment.TickCount64 + RetryMs;
             Error = Loc.T("系统放不了这段声音");
             return false;
         }
+        Error = null;
         for (var i = 0; i < Blocks; i++)
         {
             _headers[i] = Marshal.AllocHGlobal(HeaderSize);
@@ -264,16 +283,35 @@ public sealed class ClipAudio : IDisposable
         lock (_lock)
         {
             if (_wave == IntPtr.Zero) return;
-            waveOutReset(_wave);
-            for (var i = 0; i < Blocks; i++)
-            {
-                if (((uint)Marshal.ReadInt32(_headers[i], FlagsOffset) & WHDR_PREPARED) != 0)
-                    waveOutUnprepareHeader(_wave, _headers[i], HeaderSize);
-                Marshal.FreeHGlobal(_headers[i]);
-                Marshal.FreeHGlobal(_data[i]);
-            }
-            waveOutClose(_wave);
+            Close(_wave, _headers, _data);
             _wave = IntPtr.Zero;
+        }
+    }
+
+    /// <summary>声音设备没了：关掉它，画面先自己走，过一会儿按那时的时刻重新打开（换成现在的默认设备）。调用时持有 _lock。</summary>
+    private void DeviceFailed()
+    {
+        _running = false;
+        _jumped = true;
+        _retryAt = Environment.TickCount64 + RetryMs;
+        Error = Loc.T("声音设备没有反应，正在重新连接");
+        if (_wave == IntPtr.Zero) return;
+        var (wave, headers, data) = (_wave, _headers, _data);
+        (_wave, _headers, _data) = (IntPtr.Zero, new IntPtr[Blocks], new IntPtr[Blocks]);
+        Task.Run(() => Close(wave, headers, data));   // 关坏掉的设备可能要等，别卡住游戏
+    }
+
+    private static void Close(IntPtr wave, IntPtr[] headers, IntPtr[] data)
+    {
+        waveOutReset(wave);
+        for (var i = 0; i < Blocks; i++)
+            if (((uint)Marshal.ReadInt32(headers[i], FlagsOffset) & WHDR_PREPARED) != 0)
+                waveOutUnprepareHeader(wave, headers[i], HeaderSize);
+        if (waveOutClose(wave) != 0) return;   // 没关成：内存可能还在用，宁可留着
+        for (var i = 0; i < Blocks; i++)
+        {
+            Marshal.FreeHGlobal(headers[i]);
+            Marshal.FreeHGlobal(data[i]);
         }
     }
 

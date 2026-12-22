@@ -231,6 +231,7 @@ public sealed class BackendUpdater : IDisposable
                 try { File.Delete(file); } catch { }
             Status = Loc.T("启动新版后端…");
             if (await TryStart(startAndCheck, incoming.Version)) return null;
+            if (_disposed) return null;   // 等新版启动时插件被卸载 / 重载：后端是被一起关掉的，不是新版坏了，留着新版
 
             // 回滚：新版起不来就换回旧版
             Status = Loc.T("新版启动失败，回滚…");
@@ -353,8 +354,11 @@ public sealed class BackendUpdater : IDisposable
         return null;
     }
 
+    private volatile bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         _http.Dispose();
         _bigHttp.Dispose();
     }

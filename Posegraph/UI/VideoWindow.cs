@@ -264,7 +264,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
                 {
                     if (ok && paths.Count > 0) OpenVideo(paths[0]);
                 }, 1, Directory.Exists(_config.LastVideoDir) ? _config.LastVideoDir : null);
-        Tip(_main.BackendOnline ? Loc.T("mp4 / mov / webm / mkv / avi；视频会传给识别后端（本机）") : Loc.T("识别后端没有运行"));
+        Tip(_main.BackendOnline ? Loc.T("mp4 / mov / webm / mkv / avi；视频会传给识别后端（本机）") : Loc.T("识别后端没有运行：点左下角的状态，再点「启动后端」"));
         ImGui.SameLine();
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Film, Loc.T("打开片段…")))
         {
@@ -307,12 +307,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
                 _peopleTime = -1;
                 SetStatus(info.Duration > 10 ? Loc.T("已载入。默认截取前 10 秒，可以拖动后「设为起点 / 终点」") : Loc.T("已载入"), Green);
                 await LoadFrameAsync(0);
-                for (var i = 0; i < 120 && _video == info && info.Cuts is null; i++)   // 后台查切镜，查完更新
-                {
-                    await Task.Delay(1000);
-                    var latest = await _main.Client.VideoAsync(info.VideoId);
-                    if (latest.Cuts is not null && _video == info) _video = info = latest;
-                }
+                _ = WatchCutsAsync(info);   // 长视频要查一两分钟：不等它，先能找人
             }
             catch (Exception ex)
             {
@@ -320,6 +315,24 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
             }
             finally { _busy = false; }
         });
+    }
+
+    /// <summary>后端在后台查切镜，查完更新提示；换了视频就不再等。</summary>
+    private async Task WatchCutsAsync(Backend.VideoInfo info)
+    {
+        try
+        {
+            for (var i = 0; i < 300 && _video == info && info.Cuts is null; i++)
+            {
+                await Task.Delay(1000);
+                var latest = await _main.Client.VideoAsync(info.VideoId);
+                if (latest.Cuts is not null && _video == info) _video = info = latest;
+            }
+        }
+        catch
+        {
+            // 查不到切镜不影响识别（后端断开时，别的操作会报）
+        }
     }
 
     private async Task LoadFrameAsync(double t)

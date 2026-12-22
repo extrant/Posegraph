@@ -69,6 +69,9 @@ def _session(kind: str):
         return _sessions[kind]
 
 
+ANIME_SURE = 0.5   # 照片模型已经找到人时，插画模型的框要过这个分数才算数
+
+
 def unload() -> None:
     """释放检测模型（与姿势模型一起按释放策略卸载）。"""
     with _lock:
@@ -131,7 +134,14 @@ def detect(rgb: np.ndarray, kind: str = "auto") -> dict:
     t0 = time.perf_counter()
     used = "photo" if kind == "auto" else kind
     people = _detect(rgb, used)
-    if kind == "auto" and not people and available()["anime"]:
-        used, people = "anime", _detect(rgb, "anime")
+    if kind == "auto" and len(people) < 2 and available()["anime"]:
+        # 照片模型在插画里常漏人：贴在一起的两个人只框出一个。插画模型很有把握地找到更多人时用它的
+        # （47 张测试图：两人插画 1 → 2；真人单人照里它多框的都不到 0.5 分）
+        drawn = _detect(rgb, "anime")
+        sure = [p for p in drawn if p["score"] >= ANIME_SURE]
+        if not people:
+            used, people = "anime", drawn
+        elif len(sure) > len(people):
+            used, people = "anime", sure
     people.sort(key=lambda p: (p["bbox"][0] + p["bbox"][2]) / 2)
     return {"people": people, "kind": used, "elapsedMs": round((time.perf_counter() - t0) * 1000, 1)}

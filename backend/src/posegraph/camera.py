@@ -252,6 +252,14 @@ _FRAMING_PAIRS = [("j_kao", "c_head"), ("j_ude_a_l", "l_uparm"), ("j_ude_a_r", "
                   ("j_asi_c_r", "r_lowleg"), ("j_asi_d_l", "l_foot"), ("j_asi_d_r", "r_foot")]
 
 
+def model_transform(pose) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """游戏姿势 JSON 里角色模型的世界位置、旋转（xyzw）、缩放。Brio 的缩放里没有身高，
+    插件另外带的 ModelHeight 要乘上（旧版插件没有这一项，当 1）。"""
+    m = pose.raw["ModelAbsoluteValues"]
+    position, rotation, scale = (np.array([float(x) for x in m[k].split(",")]) for k in ("Position", "Rotation", "Scale"))
+    return position, rotation, scale * float(pose.raw.get("ModelHeight", 1.0))
+
+
 def framing_error(client: BridgeClient, z, pose, mhr_names: list[str], actor: int | None = None, rotate: int = 0) -> float:
     """构图检查：游戏相机下角色关节的屏幕位置 vs 照片中对应关节，返回平均偏差（占画面高度的比例）。
     只统计照片画面内的关节（半身照里画面外的腿是模型猜的）。
@@ -260,9 +268,8 @@ def framing_error(client: BridgeClient, z, pose, mhr_names: list[str], actor: in
     cam = client.get_camera()["camera"]
     V, Pm = np.array(cam["view"]), np.array(cam["projection"])
     aspect = Pm[1][1] / Pm[0][0]
-    vec = lambda s: np.array([float(x) for x in s.split(",")])
-    m = pose.raw["ModelAbsoluteValues"]
-    mp, mq, ms = vec(m["Position"]), R.from_quat(vec(m["Rotation"])), vec(m["Scale"])
+    mp, mq, ms = model_transform(pose)
+    mq = R.from_quat(mq)
     W, H = (int(v) for v in z["image_size"])
     f = float(z["focal_length"])
     long = W if rotate else H          # 照片在游戏画面里竖着的那条边

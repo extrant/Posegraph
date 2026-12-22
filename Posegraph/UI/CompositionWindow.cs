@@ -249,8 +249,8 @@ public sealed partial class CompositionWindow : Window, IEmbeddable
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Camera, Loc.T("截图")))
                 Shoot();
         Tip(_config.ShotReShade
-            ? Loc.T("兼容模式：拷屏幕上的最终画面（带 ReShade），PNG 无损，按构图框裁切。\n截时会藏起游戏界面和 Posegraph 窗口，别的插件窗口要自己关")
-            : Loc.T("只截游戏渲染的画面（不含插件窗口），PNG 无损，按构图框裁切。\n游戏界面要先隐藏。截图时游戏崩溃的话，在右边齿轮里打开兼容模式"));
+            ? Loc.T("兼容模式：拷屏幕上的最终画面（带 ReShade），PNG 无损，按构图框裁切（没显示构图框时截整个画面）。\n截时会藏起游戏界面和 Posegraph 窗口，别的插件窗口要自己关")
+            : Loc.T("只截游戏渲染的画面（不含插件窗口），PNG 无损，按构图框裁切（没显示构图框时截整个画面）。\n游戏界面要先隐藏；Posegraph 也跟着不见的话，到设置里打开「游戏界面隐藏时仍显示」。\n截图时游戏崩溃的话，在右边齿轮里打开兼容模式"));
         ImGui.SameLine();
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.FolderOpen, Loc.T("打开文件夹")))
         {

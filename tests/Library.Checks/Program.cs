@@ -90,6 +90,14 @@ internal static class Checks
             _ = Task.Run(async () => { await Task.Delay(150); hold.Dispose(); });
             lib = New("短占用").Lib;
             Check(lib.IndexProblem is null && lib.Meta(a)?.Favorite == true, "索引只被占用一小会儿：等到读出来，不算损坏");
+
+            // 移动文件夹：名字开头一样的别的文件夹可以放进去，自己的子文件夹不行
+            var move = New("移动");
+            var place = Path.GetDirectoryName(move.Index)!;
+            string Dir(params string[] parts) => Directory.CreateDirectory(Path.Combine([place, .. parts])).FullName;
+            string pose = Dir("姿势"), pose2 = Dir("姿势2"), inner = Dir("姿势2", "里面");
+            Check(move.Lib.Move([pose], pose2).Count == 0 && Directory.Exists(Path.Combine(pose2, "姿势")), "「姿势」能移进「姿势2」（以前误当成自己的子文件夹）");
+            Check(move.Lib.Move([pose2], inner).Count == 1 && Directory.Exists(pose2), "不能移进自己的子文件夹");
         }
         finally
         {

@@ -236,6 +236,7 @@ FLAT_FOOT_REACH = 0.08
 FLAT_FOOT_MAX_DEG = 25.0
 # 脚底偏离正下方超过这个角度就不是踩着地：跪坐、俯卧时脚背贴地，脚也在最低处，放平会把脚拧转半圈
 FLAT_FOOT_SOLE_DEG = 50.0
+FLAT_FOOT_FADE = (0.02, 5.0)   # 阈值两侧渐变的宽度：离地高度（米）、角度（度）
 
 
 def _flatten_planted_feet(sk: "Skeleton", G: list[R], P: np.ndarray, G_new: list) -> list:
@@ -249,16 +250,17 @@ def _flatten_planted_feet(sk: "Skeleton", G: list[R], P: np.ndarray, G_new: list
             continue
         d, e = sk.index(f"j_asi_d_{s}"), sk.index(f"j_asi_e_{s}")
         foot = _subtree(sk, d)
-        if float(P[foot, 1].min()) - lowest > FLAT_FOOT_REACH:
-            continue
+        # 各条件在阈值两侧渐变（FLAT_FOOT_FADE），不是一过线就整个放平：视频里脚在线附近来回时会一帧平一帧不平
+        ramp = lambda value, limit, fade: float(np.clip((limit + fade - value) / (2 * fade), 0, 1))
+        weight = ramp(float(P[foot, 1].min()) - lowest, FLAT_FOOT_REACH, FLAT_FOOT_FADE[0])
         cur, bind = P[e] - P[d], P_bind[e] - P_bind[d]
-        if abs(pitch(cur) - pitch(bind)) > FLAT_FOOT_MAX_DEG:
-            continue
+        weight *= ramp(abs(pitch(cur) - pitch(bind)), FLAT_FOOT_MAX_DEG, FLAT_FOOT_FADE[1])
         sole = (G[d] * G_bind[d].inv()).apply([0.0, -1.0, 0.0])   # 绑定姿势里脚底朝下
-        if -sole[1] < np.cos(np.radians(FLAT_FOOT_SOLE_DEG)):
+        weight *= ramp(np.degrees(np.arccos(np.clip(-sole[1], -1, 1))), FLAT_FOOT_SOLE_DEG, FLAT_FOOT_FADE[1])
+        if weight <= 0:
             continue
         yaw = np.arctan2(cur[0], cur[2]) - np.arctan2(bind[0], bind[2])
-        delta = R.from_euler("y", yaw) * G_bind[d] * G[d].inv()
+        delta = R.from_rotvec(weight * (R.from_euler("y", yaw) * G_bind[d] * G[d].inv()).as_rotvec())
         for j in foot:
             G_new[j] = delta * (G_new[j] if G_new[j] is not None else G[j])
     return G_new

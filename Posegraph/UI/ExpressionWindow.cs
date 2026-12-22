@@ -108,7 +108,7 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
             DrawFaceInfo(image.Faces[_face]);
             DrawControls();
         }
-        Section(Loc.T("③ 结果"));
+        Section(_image is not null && _face >= 0 && _face < _image.Faces.Length ? Loc.T("③ 结果") : Loc.T("② 结果"));
         DrawResult();
         if (_status.Length > 0) UiText.Wrapped(_status, _statusColor, ImGui.GetContentRegionAvail().X);
     }
@@ -149,11 +149,11 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
         using (ImRaii.Disabled(!online || _loading))
         {
             if (ImGuiComponents.IconButton("##expressionOpen", FontAwesomeIcon.FolderOpen)) OpenDialog();
-            Tip(online ? Loc.T("打开图片…") : Loc.T("识别后端没有运行"));
+            Tip(online ? Loc.T("打开图片…") : Loc.T("识别后端没有运行：点左下角的状态，再点「启动后端」"));
             ImGui.SameLine();
             using (ImRaii.Disabled(!ClipboardImage.MayHaveImage(_textures)))
                 if (ImGuiComponents.IconButton("##expressionPaste", FontAwesomeIcon.Paste)) _ = PasteAsync();
-            Tip(online ? Loc.T("粘贴剪切板里的图片") : Loc.T("识别后端没有运行"));
+            Tip(online ? Loc.T("粘贴剪切板里的图片") : Loc.T("识别后端没有运行：点左下角的状态，再点「启动后端」"));
         }
         if (_texture is null) return;
         ImGui.SameLine();
@@ -282,7 +282,7 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
             dl.AddLine(new Vector2(max.X, y), new Vector2(max.X, Math.Min(y + dash, max.Y)), line, 1.5f * scale);
         }
         var icon = (_loading ? FontAwesomeIcon.Spinner : FontAwesomeIcon.Smile).ToIconString();
-        string[] lines = !online ? [Loc.T("识别后端没有运行")]
+        string[] lines = !online ? [Loc.T("识别后端没有运行：点左下角的状态，再点「启动后端」")]
                          : _loading ? [Loc.T("正在找脸…")]
                          : [Loc.T("把要用表情的图片拖到这里"), Loc.T("或点这里选图，也可以点上面的粘贴按钮")];
         var lineH = ImGui.GetTextLineHeightWithSpacing();

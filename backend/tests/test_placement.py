@@ -8,7 +8,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from posegraph import placement
+from posegraph import camera, placement
 
 NAMES = ["l_upleg", "r_upleg", "c_neck"]
 
@@ -22,6 +22,13 @@ def person(shift=(0.0, 0.0, 0.0), model=None):
                          all_positions={"j_asi_a_l": np.array([0.1, 0.9, 0.0]), "j_asi_a_r": np.array([-0.1, 0.9, 0.0]),
                                         "j_kubi": np.array([0.0, 1.5, 0.0])})
     return placement.Person(human, rt, model or placement.ModelTransform(np.zeros(3), R.identity(), np.ones(3)))
+
+
+class ModelTransformTests(unittest.TestCase):
+    def test_height_scales_the_model_and_old_plugins_count_as_one(self):
+        raw = {"ModelAbsoluteValues": {"Position": "1, 2, 3", "Rotation": "0, 0, 0, 1", "Scale": "1, 1, 1"}}
+        np.testing.assert_allclose(camera.model_transform(SimpleNamespace(raw=raw))[2], [1, 1, 1])
+        np.testing.assert_allclose(camera.model_transform(SimpleNamespace(raw={**raw, "ModelHeight": 0.92}))[2], [0.92] * 3)
 
 
 class PlacementTests(unittest.TestCase):

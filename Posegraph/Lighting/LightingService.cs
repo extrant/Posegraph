@@ -286,7 +286,9 @@ public sealed partial class LightingService : IDisposable
     /// fresh：新套一套方案（记下每盏灯原来的样子，「恢复原样」回到这里）；重新摆、跟随角色时为 false。</summary>
     public async Task<string?> ApplyAsync(LightRig rig, int? actor, bool follow = false, bool fresh = true)
     {
+        var version = _clearVersion;
         var read = await ReadPeopleAsync(actor);
+        if (version != _clearVersion) return Error = null;   // 读脸途中点了「关掉所有灯」或退出了 GPose
         if (read.Count == 0) return Error = Loc.T("读不到角色的脸（不在 GPose、没选角色或 Brio 不可用）");
         if (!follow || _side is null)
             _side = await _framework.RunOnFrameworkThread(() => LightRigs.SideOf(read[0].Subject, GposeCamera.WorldPosition()));
@@ -316,10 +318,31 @@ public sealed partial class LightingService : IDisposable
         }
         Active = rig;
         _shared = WithIds(rig.Lights);
-        if (fresh) RememberOriginal();
+        if (fresh)
+        {
+            UseRigTweaks(rig);
+            RememberOriginal();
+        }
         if (!follow) _lastCamera = null;   // 新套 / 重新摆：按现在的镜头摆（不跟随镜头时之后就锁在这个镜头上）
-        await _framework.RunOnFrameworkThread(Rebuild);
+        await _framework.RunOnFrameworkThread(() =>
+        {
+            if (version == _clearVersion) Rebuild();
+            else ClearNow();
+        });
         return Error = null;
+    }
+
+    private volatile int _clearVersion;                          // 关掉所有灯、退出 GPose 时加一：还在读脸的打光作废
+    private (RigTweaks Own, RigTweaks Before)? _rigTweaks;       // 现在的整体调整来自自存方案，以及套它之前的
+
+    /// <summary>套自存方案时用它存的整体亮度、冷暖；换到没存这些的方案时回到之前的（中间自己又调过就不动）。</summary>
+    private void UseRigTweaks(LightRig rig)
+    {
+        if (_rigTweaks is { } last && Tweaks == last.Own) Tweaks = last.Before;
+        _rigTweaks = null;
+        if (rig.Tweaks is not { } own) return;
+        _rigTweaks = (own, Tweaks);
+        Tweaks = own;
     }
 
     /// <summary>角色动过后重新读脸，再摆一次。</summary>
@@ -340,8 +363,25 @@ public sealed partial class LightingService : IDisposable
         return (changed, Lights.Count - before.Count);
     }
 
-    public void Clear() => _framework.RunOnFrameworkThread(() =>
+    public void Clear() => _framework.RunOnFrameworkThread(ClearNow);
+
+    /// <summary>退出了 GPose（由 Plugin 和 OnUpdate 调用）：灯清掉，读到的人、位置也作废，下次进来重新读。</summary>
+    public void LeaveGpose()
     {
+        ClearNow();
+        ClearHistory();
+        _people = [];
+        _targets = null;
+        _indices = [];
+        _models = [];
+        _body = [];
+        _side = null;
+        _lastCamera = null;
+    }
+
+    private void ClearNow()
+    {
+        _clearVersion++;
         _lights.DestroyAll();
         _spawned.Clear();
         Active = null;
@@ -351,12 +391,12 @@ public sealed partial class LightingService : IDisposable
         SelectedGroup = null;
         SelectedLight = Solo = null;
         Muted.Clear();
-    });
+    }
 
     /// <summary>把当前的灯（含逐盏改过的）存成自己的方案，并把它当成现在套着的方案：之后「恢复原样」回到存的这一份。</summary>
     public void SaveCustom(string name)
     {
-        var rig = new LightRig($"custom-{DateTime.Now:yyyyMMddHHmmss}", name, Loc.T("自己存的方案"), [.. Lights], Custom: true);
+        var rig = new LightRig($"custom-{DateTime.Now:yyyyMMddHHmmss}", name, Loc.T("自己存的方案"), [.. Lights], Custom: true, Tweaks);
         _config.LightRigs.Add(JsonSerializer.Serialize(rig));
         Active = rig;
         _original = [.. rig.Lights];
@@ -368,7 +408,7 @@ public sealed partial class LightingService : IDisposable
 
     /// <summary>现在的灯（含逐盏改过的、整体亮度这些微调），存进图库用。没有灯时为 null。</summary>
     public SavedLighting? Snapshot()
-        => Active is { } rig ? new SavedLighting(rig with { Lights = [.. _shared] }, Tweaks, DateTime.Now) : null;
+        => Active is { } rig ? new SavedLighting(rig with { Lights = [.. _shared], Tweaks = null }, Tweaks, DateTime.Now) : null;
 
     /// <summary>设置改了打光范围：马上按新的范围重摆。</summary>
     public void RefreshFraming() => _framework.RunOnFrameworkThread(() =>
@@ -478,14 +518,7 @@ public sealed partial class LightingService : IDisposable
         if (!_clientState.IsGPosing)
         {
             // 退出 GPose：游戏会切场景，灯必须在那之前清掉
-            _lights.DestroyAll();
-            _spawned.Clear();
-            Active = null;
-            WorldLights = [];
-            SelectedLight = Solo = null;
-            Muted.Clear();
-            ClearHistory();
-            _lastCamera = null;
+            LeaveGpose();
             return;
         }
         _lights.Tick();   // 遮罩片贴图加载好了就交给渲染灯
@@ -532,11 +565,13 @@ public sealed partial class LightingService : IDisposable
             if (!_clientState.IsGPosing) return;
             // 套姿势要几十帧：这期间 GPose 目标换了人，就按实际套到的角色打光
             var actor = applied.Actor ?? ((await _applier.IdentifyAsync(null))?.Index == applied.Index ? null : applied.Index);
-            var current = CurrentImage?.Invoke();
+            // 拆分模式给别的角色套另一张图：主窗口这张图存的灯光和它无关
+            var current = applied.Foreign ? null : CurrentImage?.Invoke();
             var newImage = current is { } c && c.Image != _lastImage;
             if (current is { } cur) _lastImage = cur.Image;
             if (newImage && _config.LightRestoreFromLibrary && current?.Saved is { } saved)
             {
+                _rigTweaks = null;
                 Tweaks = saved.Tweaks;
                 var error = await ApplyAsync(saved.Rig, actor);
                 Notice?.Invoke(error ?? Loc.F("已按图库里这张图存的灯光打光（{0}）", Loc.T(saved.Rig.Name)), error is null);

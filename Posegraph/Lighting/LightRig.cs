@@ -45,7 +45,8 @@ public enum LightEffect
 }
 
 /// <summary>一套布光方案。</summary>
-public sealed record LightRig(string Id, string Name, string Description, LightSpec[] Lights, bool Custom = false);
+public sealed record LightRig(string Id, string Name, string Description, LightSpec[] Lights, bool Custom = false,
+                              RigTweaks? Tweaks = null);   // Tweaks：存方案时的整体亮度、冷暖这些；旧存档、内置方案没有
 
 /// <summary>角色的脸（Subject）、身体朝向和骨骼的世界坐标（Brio 骨骼名）。</summary>
 public sealed record PersonShape(Subject Subject, Quaternion Rotation, IReadOnlyDictionary<string, Vector3> Bones);

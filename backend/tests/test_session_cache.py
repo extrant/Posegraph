@@ -155,7 +155,7 @@ class BatchSessionApiTests(unittest.TestCase):
     def test_more_than_eight_images_remain_selectable_without_reinference(self):
         calls = []
 
-        def estimate(data, hold=False, parallel=False, boxes=None, labels=None):
+        def estimate(data, hold=False, parallel=False, boxes=None, labels=None, focal_mm=None):
             calls.append(data)
             marker = len(calls)
             human = HumanEstimate(
@@ -171,7 +171,7 @@ class BatchSessionApiTests(unittest.TestCase):
                 extra={"vertices": np.ones((8, 3), dtype=np.float32),
                        "rest_vertices": np.zeros((8, 3), dtype=np.float32)},
             )
-            return np.zeros((16, 12, 3), dtype=np.uint8), EstimateResult((12, 16), [human], {"inference": 10}, "cpu")
+            return np.zeros((16, 12, 3), dtype=np.uint8), EstimateResult((12, 16), [human], {"inference": 10}, "cpu"), "auto"
 
         ids = []
         with patch.object(service, "_estimate", side_effect=estimate), \
@@ -193,9 +193,10 @@ class BatchSessionApiTests(unittest.TestCase):
                 np.testing.assert_array_equal(restored.humans[0]["joint_coords"], np.full((4, 3), index + 1))
                 self.assertLessEqual(self.cache.in_memory_count, 8)
             # Re-selecting uses the cached recognized arrays in the normal retarget endpoint.
-            rt = SimpleNamespace(hand_compensation={})
+            rt = SimpleNamespace(hand_compensation={}, upright_rotation=None)
             with patch.object(service.tuning, "run", return_value=rt) as run, \
                     patch.object(service.tuning, "check", return_value=([], {})), \
+                    patch.object(service.tuning, "hints", return_value=[]), \
                     patch.object(service, "to_brio_pose_json", return_value="{}"):
                 response = self.client.post(f"/sessions/{ids[0]}/retarget", json={"overlay": False, "stick": False})
                 self.assertEqual(response.status_code, 200, response.text)

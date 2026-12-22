@@ -769,7 +769,7 @@ public sealed class ImageLibrary
             try
             {
                 if (string.Equals(System.IO.Path.GetDirectoryName(path), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
-                if (Directory.Exists(path) && Key(folder).StartsWith(Key(path)))
+                if (Directory.Exists(path) && (Key(folder) + "\\").StartsWith(Key(path) + "\\", StringComparison.Ordinal))
                     throw new IOException(Loc.T("不能移动到自己的子文件夹里"));
                 var target = Unique(System.IO.Path.Combine(folder, System.IO.Path.GetFileName(path)));
                 if (Directory.Exists(path)) Directory.Move(path, target);

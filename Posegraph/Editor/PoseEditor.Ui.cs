@@ -31,6 +31,7 @@ public sealed partial class PoseEditor
         public bool Cancelled { get; set; }
         public HashSet<string> Write { get; } = [];
         public Dictionary<string, PoseNodes.Pin>? Pins { get; set; }
+        public Dictionary<string, PoseNodes.Pin> SurfacePins { get; set; } = [];   // 开始时钉在表面上的手（撤销用）
         public Surface? Surface { get; set; }                  // 手部吸附用的表面（操作开始时建）
         public bool Alt { get; set; }                          // 按着 Alt：吸附临时反转
         public bool QuickSolved { get; set; }                  // 上一次是按快速版解的（松手时要完整再算）
@@ -735,6 +736,7 @@ public sealed partial class PoseEditor
 
         var symmetric = Symmetric;
         if (ImGui.Checkbox(Loc.T("对称编辑"), ref symmetric)) Symmetric = symmetric;
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("改一边，另一边跟着镜像。钉住的手脚不跟：两只脚默认钉着，要对称就先选中脚按 P 取消"));
         UI.UiText.SameLineIfFits(UI.UiText.CheckboxWidth(Loc.T("限制在正常范围内")));
         var clamp = ClampLimits;
         if (ImGui.Checkbox(Loc.T("限制在正常范围内"), ref clamp)) ClampLimits = clamp;

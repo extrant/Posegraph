@@ -187,7 +187,13 @@ error = await updater.UpdateAsync(Path.Combine(pkg8, "backend"), proxy, () =>
 }, Start);
 Check(error is not null && BackendUpdater.Installed(Path.Combine(pkg8, "backend"))?.Version == "0.4.0" && started.SequenceEqual([""]), $"组件装不上：旧版重新启动（{error}）");
 
-foreach (var dir in new[] { pkg, pkg2, pkg3, pkg4, pkg5, pkg6, pkg7, pkg8 })
+// 11. 等新版启动时插件被卸载（后端跟着被关掉）：不是新版坏了，留着新版
+var pkg9 = NewPackage();
+var leaving = new BackendUpdater();
+error = await leaving.UpdateAsync(Path.Combine(pkg9, "backend"), proxy, Stop, _ => { leaving.Dispose(); return Task.FromResult(false); });
+Check(error is null && BackendUpdater.Installed(Path.Combine(pkg9, "backend"))?.Version == "0.5.0", $"更新途中插件被卸载：不回滚新版 {error}");
+
+foreach (var dir in new[] { pkg, pkg2, pkg3, pkg4, pkg5, pkg6, pkg7, pkg8, pkg9 })
     try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch { }
 Console.WriteLine(failures == 0 ? "全部通过" : $"{failures} 项失败");
 return failures == 0 ? 0 : 1;

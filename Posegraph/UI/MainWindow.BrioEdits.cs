@@ -136,6 +136,7 @@ public sealed partial class MainWindow
     }
 
     private volatile bool _editorEdited;   // 姿势编辑器点了「完成」、改动还没收进修正也没忽略
+    private Pushed? _editorFailed;         // 上次没存成的是哪一次推送的姿势（换图前再试一次；已经套了别的姿势就算了）
 
     /// <summary>
     /// 姿势编辑器点「完成」时，以及编辑中 / 编辑完还没存就换图时调用：结束编辑，把角色身上的改动存进这张图的修正——
@@ -148,6 +149,8 @@ public sealed partial class MainWindow
         if (!editing && !_editorEdited) return;
         if (editing) PoseEditor?.Finish();
         _editorEdited = false;
+        var failed = Interlocked.Exchange(ref _editorFailed, null);
+        if (!editing && failed is not null && (_pushed is not { } same || same.At != failed.At)) return;
         var gaze = PoseEditor?.Gaze();
         if (_pushed is not { } pushed || pushed.Sha1 is not { } sha1)
         {
@@ -158,7 +161,11 @@ public sealed partial class MainWindow
         try
         {
             await Task.Delay(400);   // 等编辑器最后一下写进游戏
-            if (await _applier.ReadAsync(pushed.Index, pushed.Bones) is not { } now) return;
+            if (await _applier.ReadAsync(pushed.Index, pushed.Bones) is not { } now)
+            {
+                RetryEditorLater(pushed, Loc.T("读不到角色的姿势"));
+                return;
+            }
             var edited = pushed.Edited(now.Pose);
             var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, pushed.Race,
                                                  pushed.Trust, _useAux, edited);
@@ -169,36 +176,80 @@ public sealed partial class MainWindow
                 SetStatus(Loc.T("姿势编辑器里没有可存的改动"), Yellow);
                 return;
             }
-            var current = sha1 == _imageSha1;
-            var p = current ? _params : pushed.Params.Clone();
-            p.Offsets = new Dictionary<string, float[]>(r.Offsets);
-            if (moved) p.RootOffset = (float[])r.RootOffset!.Clone();
-            if (gaze is not null) p.Gaze = gaze.ToDictionary(kv => kv.Key, kv => (float[])kv.Value.Clone());
-            Library.WriteCorrection(sha1, new SavedCorrection(_preset, p.Clone(), DateTime.Now));
-            if (current)
-            {
-                _savedFix = FullSnapshot(_preset, _params);
-                _pushed = pushed with { Pose = edited, Base = now, Params = _params.Clone() };
-                RequestRetarget(false);   // 3D 页、调整页跟着更新；不重新推送（角色身上已经是这个姿势）
-            }
+            var current = StoreEdit(pushed, sha1, r, moved, gaze);
+            if (current) _pushed = pushed with { Pose = edited, Base = now, Params = _params.Clone() };
             _brioEdited = null;
             _brioEditCount = 0;
-            var parts = new List<string>();
-            if (r.Changed.Length > 0) parts.Add(Loc.F("{0} 根骨骼的朝向", r.Changed.Length));
-            if (moved) parts.Add(Loc.T("整体位置"));
-            if (gaze is not null) parts.Add(Loc.T("视线"));
-            var what = string.Join(Loc.T("、"), parts);
+            var what = EditParts(r, moved, gaze);
             SetStatus(current ? Loc.F("已把姿势编辑器的改动（{0}）存进这张图的修正", what) : Loc.F("已把姿势编辑器的改动（{0}）存进上一张图的修正", what),
                       Green);
         }
         catch (Exception ex)
         {
-            SetError(Loc.F("姿势编辑器的改动没能存进图库：{0}", ex.Message));
+            RetryEditorLater(pushed, ex.Message);
         }
         finally
         {
             _brioAbsorbing = false;
         }
+    }
+
+    private void RetryEditorLater(Pushed pushed, string why)
+    {
+        // 上面可能已经把基准换过：以现在记着的为准
+        _editorFailed = _pushed is { } now && now.At == pushed.At ? now : pushed;
+        _editorEdited = true;
+        SetError(Loc.F("姿势编辑器的改动没能存进图库：{0}", why) + Loc.T("。改动还在角色身上，换图前会再存一次"));
+    }
+
+    /// <summary>编辑结果写进这张图的修正；正开着这张图时，3D 页、调整页跟着更新（不重新推送）。返回是不是现在开着的图。</summary>
+    private bool StoreEdit(Pushed pushed, string sha1, BrioEditsResult r, bool moved, Dictionary<string, float[]>? gaze)
+    {
+        var current = sha1 == _imageSha1;
+        var p = current ? _params : pushed.Params.Clone();
+        p.Offsets = new Dictionary<string, float[]>(r.Offsets);
+        if (moved) p.RootOffset = (float[])r.RootOffset!.Clone();
+        if (gaze is not null) p.Gaze = gaze.ToDictionary(kv => kv.Key, kv => (float[])kv.Value.Clone());
+        Library.WriteCorrection(sha1, new SavedCorrection(_preset, p.Clone(), DateTime.Now));
+        if (!current) return false;
+        _savedFix = FullSnapshot(_preset, _params);
+        RequestRetarget(false);
+        return true;
+    }
+
+    private static string EditParts(BrioEditsResult r, bool moved, Dictionary<string, float[]>? gaze)
+    {
+        var parts = new List<string>();
+        if (r.Changed.Length > 0) parts.Add(Loc.F("{0} 根骨骼的朝向", r.Changed.Length));
+        if (moved) parts.Add(Loc.T("整体位置"));
+        if (gaze is not null) parts.Add(Loc.T("视线"));
+        return string.Join(Loc.T("、"), parts);
+    }
+
+    /// <summary>编辑到一半退出了 GPose（没点「完成」）：把最后的姿势存进图库里的修正，下次打开这张图就有。</summary>
+    private void SaveLeftEdit(Pushed? from, string left, Dictionary<string, float[]>? gaze)
+    {
+        if (from is not { } pushed || pushed.Sha1 is not { } sha1)
+        {
+            SetStatus(Loc.T("退出 GPose 时还在编辑：这个姿势不是从当前图应用的，改动没有保存"), Yellow);
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, pushed.Race,
+                                                     pushed.Trust, _useAux, pushed.Edited(left));
+                var moved = r.RootOffset is { Length: 3 } offset && !offset.SequenceEqual(pushed.Params.RootOffset);
+                if (r.Changed.Length == 0 && !moved && gaze is null) return;
+                StoreEdit(pushed, sha1, r, moved, gaze);
+                SetStatus(Loc.F("退出 GPose 时还在编辑：改动（{0}）已经存进这张图的修正", EditParts(r, moved, gaze)), Green);
+            }
+            catch (Exception ex)
+            {
+                SetError(Loc.F("退出 GPose 时还在编辑，改动没能存进图库：{0}", ex.Message));
+            }
+        });
     }
 
     private void AbsorbBrioEdits()

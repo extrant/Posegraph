@@ -20,7 +20,7 @@ class FakeGposeCamera:
         self.p = {"ax": 2.4, "ay": 0.1, "dist": 2.75, "px": 0.0, "py": 0.0, "roll": 0.0, "zoom": 0.0}
         self.sets = 0
 
-    def set_camera(self, angle, distance, pan, roll, zoom, delimit=True):
+    def set_camera(self, angle, distance, pan, roll, zoom, delimit=True, snap=False):
         self.p.update(ax=angle[0], ay=angle[1], dist=distance, px=pan[0], py=pan[1], roll=roll, zoom=zoom)
         self.sets += 1
 
@@ -49,7 +49,7 @@ class SmoothLowFpsCamera(FakeGposeCamera):
         self.frame = 0
         self.reads = 0
 
-    def set_camera(self, angle, distance, pan, roll, zoom, delimit=True):
+    def set_camera(self, angle, distance, pan, roll, zoom, delimit=True, snap=False):
         self.goal.update(ax=angle[0], ay=angle[1], dist=distance, px=pan[0], py=pan[1], roll=roll, zoom=zoom)
         self.sets += 1
 

@@ -162,6 +162,43 @@ def check(rt: RetargetResult, race: str = DEFAULT_RACE) -> tuple[list[dict], dic
     return warnings, severity
 
 
+TILT_HINT_DEG = (30.0, 70.0)   # 没找到地面时，躯干朝镜头方向倾这么多才提示；再大多半是真的躺着、趴着
+
+
+def hints(human: dict, rt: RetargetResult, params: RetargetParams, limbs: bool = True) -> list[dict]:
+    """照片本身看不出来、只能靠猜的地方（不是关节角度问题）。kind：hidden 肢体被挡住 / out 肢体不在画面里 / tilt 可能没扶正。
+    tilt 带 pitch：把整体旋转的俯仰设成这么多度，躯干就回到竖直。level 为 note 的只是说明，界面不计数。"""
+    from .depth import HIDDEN, LIMBS, OUT_OF_FRAME
+
+    out = []
+    item = lambda bone, level, kind, message, value=0.0, pitch=None: {
+        "bone": bone, "level": level, "value": value, "limit": 0, "message": message, "group": None, "suggest": None,
+        "kind": kind, "pitch": pitch}
+    state = human.get("limbs") if limbs else None
+    if state is not None and len(state) == len(LIMBS):
+        label = {"l_arm": "左胳膊", "r_arm": "右胳膊", "l_leg": "左腿", "r_leg": "右腿"}
+        bone = {"l_arm": "j_ude_b_l", "r_arm": "j_ude_b_r", "l_leg": "j_asi_c_l", "r_leg": "j_asi_c_r"}
+        for name, s in zip(LIMBS, state):
+            if s == HIDDEN:
+                out.append(item(bone[name], "warn", "hidden", tr("{limb}在照片里被挡住了，姿势是猜的，不对就手动调", limb=tr(label[name]))))
+        away = [n for n, s in zip(LIMBS, state) if s == OUT_OF_FRAME]
+        if away:
+            out.append(item(bone[away[0]], "note", "out", tr("不在画面里、姿势是猜的：{limbs}", limbs=tr("、").join(tr(label[n]) for n in away))))
+    # 有地面就按地面扶正过；站姿校正起作用了、或者用户自己转过，也不用提示
+    upright = rt.upright_rotation is not None and R.from_quat(rt.upright_rotation).magnitude() > np.radians(1)
+    floor = human.get("floor")
+    if params.upright and not upright and (floor is None or len(floor) < 5) and not any(params.root_rotation):
+        P = {n: np.asarray(rt.all_positions[n], float) for n in ("j_kubi", "j_asi_a_l", "j_asi_a_r")}
+        trunk = P["j_kubi"] - (P["j_asi_a_l"] + P["j_asi_a_r"]) / 2
+        lean = float(np.degrees(np.arctan2(trunk[2], trunk[1])))   # 正：头朝镜头倒（俯拍），负：头往后倒（仰拍）
+        if TILT_HINT_DEG[0] <= abs(lean) <= TILT_HINT_DEG[1]:
+            out.append(item("n_hara", "warn", "tilt", tr(
+                "照片可能是俯拍，又没找到地面，没法自动扶正：身体会朝镜头倒约 {deg:.0f}°。人本来是直着的话，调「整体旋转」的俯仰" if lean > 0 else
+                "照片可能是仰拍，又没找到地面，没法自动扶正：身体会往后倒约 {deg:.0f}°。人本来是直着的话，调「整体旋转」的俯仰", deg=abs(lean)),
+                value=round(abs(lean), 1), pitch=float(-round(lean))))
+    return out
+
+
 # ---------------------------------------------------------------- 叠加层与 3D 预览
 
 def _side_of(name: str) -> str:

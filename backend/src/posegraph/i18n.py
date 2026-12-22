@@ -44,6 +44,10 @@ EN = {
     "没有这张脸（共 {count} 张）": "No such face ({count} found)",
     "角色姿势读不了": "Cannot read the character's pose",
     "读不到角色现在的头部姿势（Brio 姿势里没有 j_kao）": "Cannot read the character's current head pose (j_kao is missing from the Brio pose)",
+    "视频从第 {t} 秒起读不出画面（文件可能不完整），读不到选人的那一帧":
+        "The video cannot be read from {t}s on (the file may be incomplete), so the frame where people were picked is missing",
+    "视频从第 {t} 秒起读不出画面（文件可能不完整），后面沿用最后识别到的姿势":
+        "The video cannot be read from {t}s on (the file may be incomplete); the rest keeps the last recognized pose",
     "视频里没找到能用的脸（太小、侧脸或被挡住），表情没套": "No usable face found in the video (too small, turned away or covered); no expression applied",
     "录制参数不对": "Invalid recording parameters",
     "识别原始数据读不了（文件损坏或版本不对）": "Cannot read the recognition data (damaged file or wrong version)",
@@ -90,6 +94,15 @@ EN = {
     "膝盖弯曲过大": "Knee bend too large",
     "膝盖有侧向摆动（游戏里膝是纯铰链）": "Sideways knee swing (in-game knees are pure hinges)",
     "颈和头同向侧倾叠加过大，脖子会显得歪拧（插画常见）": "Neck and head tilt the same way too much; the neck will look twisted (common with illustrations)",
+    "左胳膊": "Left arm", "右胳膊": "Right arm", "左腿": "Left leg", "右腿": "Right leg", "、": ", ",
+    "{limb}在照片里被挡住了，姿势是猜的，不对就手动调": "{limb} is hidden in the photo; its pose is a guess. Adjust it by hand if it looks wrong",
+    "不在画面里、姿势是猜的：{limbs}": "Outside the picture, pose is a guess: {limbs}",
+    "照片可能是俯拍，又没找到地面，没法自动扶正：身体会朝镜头倒约 {deg:.0f}°。人本来是直着的话，调「整体旋转」的俯仰":
+        "The photo may be taken from above and no floor was found, so it could not be straightened: the body leans about {deg:.0f}° "
+        "toward the camera. If the person is actually upright, adjust Pitch under Whole-body rotation",
+    "照片可能是仰拍，又没找到地面，没法自动扶正：身体会往后倒约 {deg:.0f}°。人本来是直着的话，调「整体旋转」的俯仰":
+        "The photo may be taken from below and no floor was found, so it could not be straightened: the body leans back about {deg:.0f}°. "
+        "If the person is actually upright, adjust Pitch under Whole-body rotation",
     "颈和头扭转方向相反，脖子会显得拧": "Neck and head twist in opposite directions; the neck will look wrung",
     "{side}手末端补偿移动了 {shift:.0f}cm（手贴近头/躯干时为保持接触），不满意可调低补偿强度":
         "{side} hand moved {shift:.0f} cm by contact compensation (keeps contact with the head/torso); lower the strength if you dislike it",

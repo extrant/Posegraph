@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -34,7 +35,7 @@ public sealed class IdleWindow : Window
     private bool _busy;
     private (IdleFamily, string)? _slotsKey;
     private List<int> _slots = [];
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _poseCache = new();   // 种族 → 这张图的姿势 JSON
+    private ConcurrentDictionary<string, string> _poseCache = new();   // 种族 → 这张图的姿势 JSON
     private IdlePreview? _preview;
     private (IdleFamily, int, string)? _previewKey;
     private bool _previewing;
@@ -69,7 +70,7 @@ public sealed class IdleWindow : Window
     {
         // 每次打开都重新算姿势（修正可能改过）；同一张图保留上次的偏移和旋转
         if (_image != image) _offsetCm = _rotationDeg = Vector3.Zero;
-        _poseCache.Clear();
+        _poseCache = new();   // 换一份新的：上一张图还没算完的，写的是旧的那份
         _preview = null;
         _previewKey = _failedKey = null;
         _image = image;
@@ -96,7 +97,7 @@ public sealed class IdleWindow : Window
             ImGui.SetTooltip(Loc.T("名字已经有了就新建「名字 2」「名字 3」…；这张图调完再存会覆盖刚才那个"));
         ImGui.SameLine();
         ImGui.Checkbox(Loc.T("同名时加进已有的模组"), ref _merge);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("勾上后存进同名的 Posegraph 模组里（每个槽位一个选项），不新建"));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("勾上后存进同名的 Posegraph 模组里（每个槽位一个选项），不新建。\n里面这个槽位已经有动作时会被换掉"));
         if (!_idle.PenumbraReady) UiText.Fit(Loc.T("没有检测到 Penumbra：idle 要存成 Penumbra 模组，请先安装并启用 Penumbra"), Red);
 
         var primary = _currentRace() is { } cur && _races.Contains(cur) ? cur : _races.Order().FirstOrDefault() ?? _currentRace() ?? "c0101";
@@ -349,27 +350,28 @@ public sealed class IdleWindow : Window
         => name is "n_hara" || name.StartsWith("n_sippo") || (name.StartsWith("j_") && !name.StartsWith("j_buki") && !name.StartsWith("j_sk_"));
 
     /// <summary>这些种族的姿势：算过的直接用，没算过的找后端算（每张图、每个种族只算一次）。</summary>
-    private async Task<Dictionary<string, string>> PosesAsync(string image, IReadOnlyList<string> races)
+    private async Task<Dictionary<string, string>> PosesAsync(string image, IReadOnlyList<string> races, ConcurrentDictionary<string, string> cache)
     {
-        var missing = races.Where(r => !_poseCache.ContainsKey(r)).ToList();
+        var missing = races.Where(r => !cache.ContainsKey(r)).ToList();
         if (missing.Count > 0)
             foreach (var (race, json) in await _poses(image, missing))
-                _poseCache[race] = json;
-        return races.ToDictionary(r => r, r => _poseCache[r]);
+                cache[race] = json;
+        return races.ToDictionary(r => r, r => cache[r]);
     }
 
     private void StartPreview(string primary)
     {
         var image = _image!;
         var key = (_family, _slot, primary);
+        var cache = _poseCache;
         _previewing = true;
         _ = Task.Run(async () =>
         {
             try
             {
-                var poses = await PosesAsync(image, [primary]);
+                var poses = await PosesAsync(image, [primary], cache);
                 var (preview, error) = await _idle.PreviewAsync(poses[primary], key.Item1, key.Item2, primary);
-                if (image != _image) return;
+                if (cache != _poseCache) return;   // 中途换了图
                 _preview = preview;
                 _previewKey = key;
                 if (error is not null)
@@ -380,6 +382,7 @@ public sealed class IdleWindow : Window
             }
             catch (Exception ex)
             {
+                if (cache != _poseCache) return;
                 _failedKey = key;   // 失败了不自动重试（避免每帧重来），用户可以再点
                 (_status, _statusColor) = (Loc.F("预览失败：{0}", ex.Message), Red);
             }
@@ -402,6 +405,7 @@ public sealed class IdleWindow : Window
         var slot = _slot;
         var modName = _modName;
         var merge = _merge;
+        var (offset, rotation, breath, cache) = (_offsetCm / 100f, _rotationDeg, _breath.Clone(), _poseCache);   // 算的途中换了图，位置会归零
         var reuse = _saved is { } last && last.Image == image && last.Name == modName ? last.Folder : null;
         _busy = true;
         _status = Loc.T("正在计算姿势…");
@@ -410,9 +414,9 @@ public sealed class IdleWindow : Window
         {
             try
             {
-                var poses = await PosesAsync(image, races);
+                var poses = await PosesAsync(image, races, cache);
                 _status = Loc.T("正在生成动画…");
-                var (error, mod) = await _idle.SaveAsync(poses, family, slot, _offsetCm / 100f, _rotationDeg, _breath.Clone(), modName, reuse, merge,
+                var (error, mod) = await _idle.SaveAsync(poses, family, slot, offset, rotation, breath, modName, reuse, merge,
                                                          Path.GetFileName(image));
                 if (mod is not null) _saved = (image, modName, mod);
                 (_status, _statusColor) = error is null

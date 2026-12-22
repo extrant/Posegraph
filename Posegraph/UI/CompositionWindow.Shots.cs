@@ -76,7 +76,7 @@ public sealed partial class CompositionWindow
     /// <summary>主窗口当前的角色。</summary>
     public Func<int?>? Actor { get; set; }
 
-    private sealed record CameraSnapshot(float Distance, Vector2 Angle, Vector2 Pan, float Roll, float Zoom);
+    private sealed record CameraSnapshot(float Distance, Vector2 Angle, Vector2 Pan, float Roll, float Zoom, (float Min, float Max) Limits);
 
     /// <summary>自动镜头这一段的排版：标签列宽、按钮区宽（各行都铺满到同一个右边）、选项按钮之间的间距。</summary>
     private readonly record struct ShotLayout(float LabelW, float Area, float Gap);
@@ -401,17 +401,29 @@ public sealed partial class CompositionWindow
         });
     }
 
+    /// <summary>退出了 GPose（由 Plugin 调用）：正在摆的停下，「还原镜头」「换一个」作废——下次进来是新的镜头。</summary>
+    public void LeaveGpose()
+    {
+        Interlocked.Increment(ref _shotVersion);
+        _shotRunning = false;
+        (_shotUndo, _autoIndex) = (null, -1);
+    }
+
     private void RestoreShot()
     {
         if (_shotUndo is not { } saved) return;
         Interlocked.Increment(ref _shotVersion);
         _shotUndo = null;
         _autoIndex = -1;
-        _framework.RunOnTick(() => GposeCamera.Write(new CameraRequest
+        _framework.RunOnTick(() =>
         {
-            Distance = saved.Distance, Angle = [saved.Angle.X, saved.Angle.Y], Pan = [saved.Pan.X, saved.Pan.Y],
-            Roll = saved.Roll, Zoom = saved.Zoom, Snap = true,
-        }));
+            GposeCamera.WriteLimits(saved.Limits);
+            GposeCamera.Write(new CameraRequest
+            {
+                Distance = saved.Distance, Angle = [saved.Angle.X, saved.Angle.Y], Pan = [saved.Pan.X, saved.Pan.Y],
+                Roll = saved.Roll, Zoom = saved.Zoom, Snap = true,
+            });
+        });
         _shotRunning = false;
         SetStatus(Loc.T("镜头已还原"), Green);
     }

@@ -292,13 +292,15 @@ public sealed partial class RecognitionService(ImageLibrary library, BackendClie
                 _status[path] = new RecognitionStatus(RecognitionState.Done);
                 ok = true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
             {
                 return;
             }
             catch (Exception ex)
             {
-                _status[path] = new RecognitionStatus(RecognitionState.Failed, ex.Message);
+                // 请求超时抛的也是 OperationCanceledException：算这一张失败，接着做下一张
+                _status[path] = new RecognitionStatus(RecognitionState.Failed,
+                                                      ex is OperationCanceledException ? Loc.T("后端太久没有回应（超时）") : ex.Message);
             }
             library.Save();
             Completed?.Invoke(path, ok);

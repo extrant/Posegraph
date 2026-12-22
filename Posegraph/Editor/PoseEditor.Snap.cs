@@ -257,9 +257,7 @@ public sealed partial class PoseEditor
         var draw = (CharacterBase*)go->DrawObject;
         if (draw == null) return false;
         var obj = &draw->DrawObject.Object;
-        var height = *(float*)((byte*)draw + 0x2A0) * *(float*)((byte*)draw + 0x2A4);
-        if (!(height > 0.05f && height < 20f)) height = 1f;
-        var scale = new Vector3(obj->Scale.X, obj->Scale.Y, obj->Scale.Z) * height;
+        var scale = new Vector3(obj->Scale.X, obj->Scale.Y, obj->Scale.Z) * BrioBridge.Height(actor);
         var rotation = Quaternion.Normalize(new Quaternion(obj->Rotation.X, obj->Rotation.Y, obj->Rotation.Z, obj->Rotation.W));
         matrix = Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(rotation)
                  * Matrix4x4.CreateTranslation(new Vector3(obj->Position.X, obj->Position.Y, obj->Position.Z));

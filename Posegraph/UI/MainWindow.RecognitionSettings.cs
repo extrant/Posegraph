@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         }
         ImGui.SameLine();
         ImGui.TextUnformatted(Loc.T("多图识别并行数（实验）"));
-        ItemTip(Loc.T("只影响图库的批量识别。2～8 时几张图共用一份模型同时识别：GPU 上约省 25%~35% 的时间，每多一路多占约 200MB 显存。\nCPU 模式不建议开"));
+        ItemTip(Loc.T("只影响图库的批量识别。2～8 时几张图共用一份模型同时识别，每多一路多占约 200MB 显存。\n显卡上不一定更快（RTX 4070 实测反而慢一些），先拿十来张图比一比。\n开着照片深度或快速识别时仍是逐张识别"));
         if (parallelism > 1 && _config.BackendDevice == "cpu")
         {
             ImGui.SameLine();

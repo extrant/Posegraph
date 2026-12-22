@@ -453,10 +453,14 @@ public sealed class LightingWindow : Window
         if (!rig.Custom) return;
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##rigMenu" + rig.Id);
         if (!ImGui.BeginPopup("##rigMenu" + rig.Id)) return;
-        if (ImGui.MenuItem(Loc.T("删除这个方案")))
+        if (ImGui.BeginMenu(Loc.T("删除这个方案")))
         {
-            _service.DeleteCustom(rig);
-            _pi.SavePluginConfig(_config);
+            if (ImGui.MenuItem(Loc.T("确定删除")))
+            {
+                _service.DeleteCustom(rig);
+                _pi.SavePluginConfig(_config);
+            }
+            ImGui.EndMenu();
         }
         ImGui.EndPopup();
     }
@@ -477,7 +481,7 @@ public sealed class LightingWindow : Window
                 SetStatus(Loc.F("已存成「{0}」：换地图、换站位都能直接用；「整套恢复原样」之后回到存的这一份", _saveName.Trim()), Green);
                 _saveName = "";
             }
-        Tip(Loc.T("把现在的灯（逐盏改过的都算）存成自己的方案"));
+        Tip(Loc.T("把现在的灯（逐盏改过的、整体亮度和冷暖都算）存成自己的方案"));
     }
 
     /// <summary>

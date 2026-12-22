@@ -154,7 +154,8 @@ public sealed class Plugin : IDalamudPlugin
         _poseEditor = new Editor.PoseEditor(framework, clientState, gameGui, keyState, data, log, applier, brio);
         _main.PoseEditor = new MainWindow.PoseEditorHooks(_poseEditor.StartAsync, _poseEditor.Finish, _poseEditor.Cancel,
                                                           () => _poseEditor.Active, _poseEditor.DrawPanel,
-                                                          () => _poseEditor.Gaze, _poseEditor.Undo, _poseEditor.Redo, () => _poseEditor.History);
+                                                          () => _poseEditor.Gaze, _poseEditor.Undo, _poseEditor.Redo, () => _poseEditor.History,
+                                                          _poseEditor.Leave);
         framework.Update += _poseEditor.Update;
         pi.UiBuilder.Draw += _poseEditor.Draw;
         // 在游戏画面里摆灯：灯光窗口开着时画灯的手柄；截图隐藏界面、姿势编辑器开着时让开
@@ -280,6 +281,8 @@ public sealed class Plugin : IDalamudPlugin
                 _expressionWriter.ForgetAll();
                 _expression.ForgetActor();
                 _split.ForgetActors();
+                _composition.LeaveGpose();
+                _lighting.LeaveGpose();
                 _main.LeaveGpose();
             }
             if (!gposing && _openedByGpose) _main.IsOpen = false;
@@ -370,6 +373,7 @@ public sealed class Plugin : IDalamudPlugin
         _pi.UiBuilder.OpenMainUi -= ToggleManually;
         _pi.UiBuilder.OpenConfigUi -= _main.OpenSettings;
         _windows.RemoveAllWindows();
+        _lightingWindow.GoboWindow?.ReleasePreview();
         _library.Dispose();
         _video.Dispose();
         _expression.Dispose();

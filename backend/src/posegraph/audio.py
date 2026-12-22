@@ -54,6 +54,7 @@ def mux(video: Path, source: Path, start: float, out: Path) -> float:
         duration = float(vs.frames / vs.average_rate) if vs.frames and vs.average_rate else float(vin.duration or 0) / av.time_base
         v_out = dst.add_stream(template=vs)
         a_src = ain.streams.audio[0]
+        start += _video_start(ain)
         a_out = dst.add_stream("aac", rate=RATE)
         a_out.layout = "stereo"
         a_out.bit_rate = 192000
@@ -113,12 +114,29 @@ def add_music(video: Path, source: Path, start: float) -> float:
 # ---------------------------------------------------------------- 播放时的音乐（插件按片段时间同步放）
 
 PLAY_RATE = 44100
+LEAD_MIN = 0.03
 _pcm_cache: dict = {}   # (路径, 修改时间, 大小) → (帧, 2) int16，只留最近两个
 _pcm_lock = __import__("threading").Lock()
 
 
+def _video_start(container) -> float:
+    """视频轨从容器时间的第几秒开始（片段的 0 秒是第一帧画面）；没有视频轨时 0。"""
+    for s in container.streams.video:
+        if s.start_time is not None and s.time_base is not None:
+            return float(s.start_time * s.time_base)
+    return 0.0
+
+
+def _align(data: np.ndarray, lead: float) -> np.ndarray:
+    """音乐比画面晚 lead 秒开始：前面补静音；早开始（负数）：裁掉。差不到 LEAD_MIN 秒不管（编码器自己的零头）。"""
+    if abs(lead) < LEAD_MIN:
+        return data
+    n = int(round(lead * PLAY_RATE))
+    return np.concatenate([np.zeros((n, 2), np.int16), data]) if n > 0 else data[-n:]
+
+
 def pcm(path: Path) -> np.ndarray:
-    """整个文件解码成 44.1kHz 立体声 int16（缓存，同一首歌反复拖进度不用重新解码）。"""
+    """整个文件解码成 44.1kHz 立体声 int16，和画面对齐：第 0 个采样对应第一帧画面（缓存，同一首歌反复拖进度不用重新解码）。"""
     import av
 
     path = Path(path)
@@ -127,16 +145,20 @@ def pcm(path: Path) -> np.ndarray:
     with _pcm_lock:
         if key in _pcm_cache:
             return _pcm_cache[key]
-    chunks = []
+    chunks, lead = [], None
     with av.open(str(path)) as c:
         stream = c.streams.audio[0]
+        begin = _video_start(c) if c.streams.video else None
         resampler = av.AudioResampler(format="s16", layout="stereo", rate=PLAY_RATE)
         for frame in c.decode(stream):
+            if lead is None:
+                lead = 0.0 if begin is None or frame.pts is None else float(frame.pts * stream.time_base) - begin
             for rf in resampler.resample(frame):
                 chunks.append(rf.to_ndarray().reshape(-1, 2))
         for rf in resampler.resample(None):
             chunks.append(rf.to_ndarray().reshape(-1, 2))
     data = np.concatenate(chunks) if chunks else np.zeros((0, 2), np.int16)
+    data = _align(data, lead or 0.0)
     with _pcm_lock:
         while len(_pcm_cache) >= 2:
             _pcm_cache.pop(next(iter(_pcm_cache)))

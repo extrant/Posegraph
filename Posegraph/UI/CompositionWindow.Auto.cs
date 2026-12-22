@@ -27,7 +27,6 @@ public sealed partial class CompositionWindow
     private void DrawAutoCompose()
     {
         var gposing = _clientState.IsGPosing;
-        if (!gposing) (_shotUndo, _autoIndex) = (null, -1);
         if (Rotation != 0)
         {
             ImGui.TextColored(Yellow, Loc.T("镜头顺旋 / 逆旋时用不了自动构图：先在下面「改回普通」"));
@@ -50,7 +49,7 @@ public sealed partial class CompositionWindow
                     Compose(next: true);
             Tip(Loc.T("换一个不一样的拍法（景别或角度不同），转一圈后回到第一个"));
         }
-        ImGui.SameLine();
+        UiText.SameLineIfFits(UiText.IconButtonWidth(Loc.T("还原镜头")));
         using (ImRaii.Disabled(!gposing || _shotUndo is null || _shotRunning))
             if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Undo, Loc.T("还原镜头")))
                 RestoreShot();
@@ -180,7 +179,8 @@ public sealed partial class CompositionWindow
     private async Task<bool> MoveCamera(ShotPlan plan, float fovY, int version)
     {
         _shotUndo ??= await _framework.RunOnTick(() => new CameraSnapshot(GposeCamera.ReadDistance(), GposeCamera.ReadAngle(),
-                                                                           GposeCamera.ReadPan(), GposeCamera.ReadRoll(), GposeCamera.ReadZoom()));
+                                                                           GposeCamera.ReadPan(), GposeCamera.ReadRoll(), GposeCamera.ReadZoom(),
+                                                                           GposeCamera.ReadLimits()));
         // 先放位置和视角（两帧，等画面跟上），再闭环转视线，几帧到十几帧到位
         var steer = new ViewSteer();
         var error = 180f;
@@ -190,6 +190,7 @@ public sealed partial class CompositionWindow
             var turn = i >= 2;
             error = await _framework.RunOnTick(() =>
             {
+                if (version != _shotVersion || !_clientState.IsGPosing) return 180f;   // 等这一帧时退出了 GPose：别去动平时的镜头
                 var e = turn ? GposeCamera.Steer(steer, plan.Forward, plan.Up, true) : 180f;
                 GposeCamera.PlacePosition(plan.Position, fovY);
                 return e;

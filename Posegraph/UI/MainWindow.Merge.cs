@@ -543,6 +543,11 @@ public sealed partial class MainWindow
             return;
         }
         StorePersonParams();
+        if (_config.CameraRotation != 0)
+        {
+            _config.CameraRotation = 0;   // 这里复刻的是正着的镜头：构图框、截图不能再按上次的顺旋 / 逆旋转 90°
+            _pi.SavePluginConfig(_config);
+        }
         var p = (anchor.Params ?? _mergeBase ?? _params).Clone();
         SetStatus(Loc.T("复刻镜头中…"), Yellow);
         _ = Run(async () =>

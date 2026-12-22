@@ -108,6 +108,16 @@ public static unsafe class GposeCamera
 
     public static Vector2 ReadPan() => Active == null ? default : Active->Pan;
 
+    public static (float Min, float Max) ReadLimits() => Active == null ? default : (Active->MinDistance, Active->MaxDistance);
+
+    /// <summary>放回自动摆镜头之前的距离上下限。</summary>
+    public static void WriteLimits((float Min, float Max) limits)
+    {
+        var cam = Active;
+        if (cam == null || limits.Max <= limits.Min) return;
+        (cam->MinDistance, cam->MaxDistance) = limits;
+    }
+
     public static float ReadDistance() => Active == null ? 0 : Active->Distance;
 
     public static float ReadRoll() => Active == null ? 0 : Active->Roll;
@@ -159,8 +169,9 @@ public static unsafe class GposeCamera
         var d = position - pivot;
         var distance = d.Length();
         if (distance < 1e-3f) return false;
-        cam->MinDistance = 0f;
-        cam->MaxDistance = 500f;
+        // 只放宽到够用：全放开的话，之后用滚轮能一直拉到人身体里
+        cam->MinDistance = MathF.Min(cam->MinDistance, distance);
+        cam->MaxDistance = MathF.Max(cam->MaxDistance, distance);
         cam->Distance = distance;
         cam->Camera.InterpDistance = distance;
         cam->Angle = new Vector2(MathF.Atan2(d.X, d.Z), Math.Clamp(-MathF.Asin(Math.Clamp(d.Y / distance, -1f, 1f)), -MaxPitchParam, MaxPitchParam));

@@ -8,6 +8,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -34,7 +35,7 @@ class SharedStrategyApiTests(unittest.TestCase):
         for key, value in {
             "_estimator": FakeEstimator(), "_parallel": ParallelBatch(1, {}),
             "_model_lifecycle": ModelLifecycle(), "_release_after": -1, "_held": False,
-            "_model_state": {"loading": False, "error": None},
+            "_model_state": {"loading": False, "error": None}, "_use_depth": False,
         }.items():
             self.stack.enter_context(patch.object(service, key, value))
         self.factory = self.stack.enter_context(patch.object(parallel_batch, "SharedInferencePool", side_effect=FakePool))
@@ -103,6 +104,16 @@ class SharedStrategyApiTests(unittest.TestCase):
         self.assertEqual(result.humans, [1])
         self.assertIsNone(service._parallel.disabled)
 
+    def test_photo_depth_and_fast_mode_stay_serial(self):
+        """共享模型不带这两样，结果会和单张不同，识别缓存又不分是哪种算的。"""
+        self.configure(2)
+        with patch.object(service, "_use_depth", True), patch.object(service.depth, "available", return_value=True), \
+                patch.object(service, "_estimate_with_depth", return_value=SimpleNamespace(humans=["serial"])):
+            self.assertEqual(service._estimate(IMAGE, True, True)[1].humans, ["serial"])
+        with patch.object(service._estimator, "fast", True, create=True):
+            service._estimate(IMAGE, True, True)
+        self.factory.assert_not_called()
+
     def test_environment_switch_keeps_everything_serial(self):
         service._parallel = ParallelBatch(4, {}, disabled="POSEGRAPH_DISABLE_PARALLEL=1")
         service._estimate(IMAGE, True, True)
@@ -112,10 +123,11 @@ class SharedStrategyApiTests(unittest.TestCase):
 
     def test_serial_request_during_parallel_batch_uses_shared_model(self):
         entered, release = threading.Event(), threading.Event()
+        batch_image = np.zeros((2, 2, 3), np.uint8)
         class BlockingPool(FakePool):
             def estimate(self, rgb, language="zh"):
                 result = super().estimate(rgb, language)
-                if rgb == 0:
+                if rgb is batch_image:
                     entered.set()
                     if not release.wait(3):
                         raise RuntimeError("test did not release inference")
@@ -124,9 +136,9 @@ class SharedStrategyApiTests(unittest.TestCase):
         self.configure(2)
         with ThreadPoolExecutor(max_workers=2) as executor:
             try:
-                batch = executor.submit(service._estimate, 0, True, True)
+                batch = executor.submit(service._estimate, batch_image, True, True)
                 self.assertTrue(entered.wait(3))
-                service._estimate(1, False, False)
+                service._estimate(IMAGE, False, False)
                 pool = service._parallel._pool
                 self.assertEqual(pool.estimates, 2)
                 self.assertFalse(service._estimator.loaded)
@@ -135,7 +147,7 @@ class SharedStrategyApiTests(unittest.TestCase):
             finally:
                 release.set()
         # 批次结束、共享模型空闲时，单张识别先关掉共享模型再加载串行模型
-        service._estimate(2, False, False)
+        service._estimate(IMAGE, False, False)
         self.assertTrue(pool.closed)
         self.assertTrue(service._estimator.loaded)
 
@@ -234,10 +246,10 @@ class SharedStrategyApiTests(unittest.TestCase):
                         release.set()
 
     def test_create_session_forwards_hold_and_parallel_query(self):
-        for query, expected in (("hold=true", (b"image", True, False, None, None)),
-                                ("hold=true&parallel=true", (b"image", True, True, None, None)),
-                                ("name=x", (b"image", False, False, None, None)),
-                                ("boxes=1,2,30,40", (b"image", False, False, "1,2,30,40", None))):
+        for query, expected in (("hold=true", (b"image", True, False, None, None, None)),
+                                ("hold=true&parallel=true", (b"image", True, True, None, None, None)),
+                                ("name=x", (b"image", False, False, None, None, None)),
+                                ("boxes=1,2,30,40", (b"image", False, False, "1,2,30,40", None, None))):
             with self.subTest(query=query), \
                     patch.object(service, "_estimate", side_effect=service.HTTPException(422, "fake result")) as estimate, \
                     TestClient(service.app) as client:

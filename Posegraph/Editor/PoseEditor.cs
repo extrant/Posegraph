@@ -48,8 +48,12 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
     private EditPose? _original;        // 进入编辑前的姿势（取消时还原）
     private readonly HashSet<string> _touched = [];   // 写过的骨骼（取消时只还原这些）
     private readonly HashSet<string> _pinned = [];    // 钉住的手脚（节点 id）
-    private readonly List<EditPose> _undo = [];
-    private readonly List<EditPose> _redo = [];
+    private readonly List<Step> _undo = [];
+    private readonly List<Step> _redo = [];
+    private string? _left;              // 编辑到一半退出了 GPose：最后的姿势，等主窗口取走存进修正
+
+    /// <summary>撤销 / 重做的一步：姿势，和那时钉在表面上的手贴着哪里。</summary>
+    private readonly record struct Step(EditPose Pose, Dictionary<string, PoseNodes.Pin> SurfacePins);
     private readonly Dictionary<string, Quaternion> _partialFix = [];   // 脸部骨架骨骼写入时的校正（见 CalibrateGaze）
     private Vector3? _gaze;             // 视线点（模型空间）
     private Vector3 _modelPos;
@@ -140,6 +144,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             _resync = -1;
             _selected = null;
             _press = null;
+            _left = null;
             Status = null;
             Gaze = null;
             ResetGaze(pose);
@@ -172,6 +177,30 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             _op = null;
             _selected = null;
             _press = null;
+        }
+    }
+
+    /// <summary>编辑到一半退出了 GPose：结束编辑，改过的话留下最后的姿势。</summary>
+    private void KeepLeft()
+    {
+        lock (_gate)
+        {
+            if (_pose is not { } pose) return;
+            var changed = _touched.Count > 0;
+            Finish();
+            _left = changed ? pose.ToJson() : null;
+        }
+    }
+
+    /// <summary>退出 GPose 时由主窗口取走没来得及点「完成」的姿势（JSON）；没在编辑或没改过为 null。</summary>
+    public string? Leave()
+    {
+        lock (_gate)
+        {
+            if (!clientState.IsGPosing) KeepLeft();
+            var left = _left;
+            _left = null;
+            return left;
         }
     }
 
@@ -249,7 +278,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         }
         if (!clientState.IsGPosing)
         {
-            Finish();
+            KeepLeft();
             return;
         }
         if (applier.Resolve(_actor) is not { } actor)
@@ -286,6 +315,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             if (op.Pins is null)
             {
                 // 操作开始：钉住的手脚记下此刻的位置和朝向
+                op.SurfacePins = new(_surfacePins);
                 op.Pins = _pinned.Select(id => _nodes.FirstOrDefault(n => n.Id == id)).OfType<Node>()
                                  .ToDictionary(n => n.Id, n => _surfacePins.TryGetValue(n.Id, out var surfacePin)
                                                    ? surfacePin
@@ -373,7 +403,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             if (op.Confirmed && (_solveTask is not null || op.Dirty || (surface is not null && op.QuickSolved))) return;
             if (op.Confirmed)
             {
-                if (op.Write.Count > 0) PushUndo(op.Start);
+                if (op.Write.Count > 0) PushUndo(new Step(op.Start, op.SurfacePins));
                 RepinAfter(op.Node);
                 _op = null;
                 _resync = ResyncDelayFrames;
@@ -403,7 +433,18 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         _resync = ResyncDelayFrames;
     }
 
-    private void PushUndo(EditPose before)
+    private Step Now(EditPose pose) => new(pose, new(_surfacePins));
+
+    /// <summary>回到某一步：姿势换过去，还钉着的手按那时贴着的地方钉（不然下一次操作会把手拉回被撤销的位置）。</summary>
+    private void GoTo(Step step)
+    {
+        Replace(step.Pose);
+        foreach (var id in _surfacePins.Keys.Where(id => !step.SurfacePins.ContainsKey(id)).ToList()) _surfacePins.Remove(id);
+        foreach (var (id, pin) in step.SurfacePins)
+            if (_pinned.Contains(id)) _surfacePins[id] = pin;
+    }
+
+    private void PushUndo(Step before)
     {
         _undo.Add(before);
         if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
@@ -518,8 +559,8 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             if (_op is not null || _undo.Count == 0 || _pose is not { } current) return;
             var before = _undo[^1];
             _undo.RemoveAt(_undo.Count - 1);
-            _redo.Add(current);
-            Replace(before);
+            _redo.Add(Now(current));
+            GoTo(before);
         }
     });
 
@@ -530,8 +571,8 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
             if (_op is not null || _redo.Count == 0 || _pose is not { } current) return;
             var after = _redo[^1];
             _redo.RemoveAt(_redo.Count - 1);
-            _undo.Add(current);
-            Replace(after);
+            _undo.Add(Now(current));
+            GoTo(after);
         }
     });
 
@@ -540,7 +581,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         lock (_gate)
         {
             if (_op is not null || _pose is not { } current || _rig is not { } rig || node.MirrorGroup is null) return;
-            PushUndo(current);
+            PushUndo(Now(current));
             Replace(PoseNodes.MirrorSide(current, rig, node));
         }
     });
@@ -560,10 +601,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         var obj = &draw->DrawObject.Object;
         _modelPos = new Vector3(obj->Position.X, obj->Position.Y, obj->Position.Z);
         _modelRot = Quaternion.Normalize(new Quaternion(obj->Rotation.X, obj->Rotation.Y, obj->Rotation.Z, obj->Rotation.W));
-        // 身高系数：CharacterBase 0x2A0 和 0x2A4 两个 float 相乘（偏移照 Brio 的 BrioCharacterBase）
-        var height = *(float*)((byte*)draw + 0x2A0) * *(float*)((byte*)draw + 0x2A4);
-        if (!(height > 0.05f && height < 20f)) height = 1f;
-        _modelScale = new Vector3(obj->Scale.X, obj->Scale.Y, obj->Scale.Z) * height;
+        _modelScale = new Vector3(obj->Scale.X, obj->Scale.Y, obj->Scale.Z) * BrioBridge.Height(actor);
         return true;
     }
 

@@ -61,6 +61,9 @@ public sealed class ClipPlayer : IDisposable
         public HashSet<string> Bones { get; } = bones;
         public (Vector3 Position, Quaternion Rotation)? Original;
         public bool Frozen;
+
+        /// <summary>角色不见了 / 已放回原位：下次按那时的位置重新记、重新冻结。</summary>
+        public void Forget() => (Original, Frozen) = (null, false);
     }
 
     public ClipPlayer(IFramework framework, BrioBridge brio, Func<int, IGameObject?> resolve)
@@ -243,6 +246,9 @@ public sealed class ClipPlayer : IDisposable
             _moved = _frozen = false;
             Playing = false;
             _dirty = true;
+            _goalView = null;
+            _settle = 0;
+            foreach (var extra in _extras) extra.Forget();
             return;
         }
         if (Playing)
@@ -290,7 +296,11 @@ public sealed class ClipPlayer : IDisposable
         var applied = ApplyPose(actor, clip.People[0].PoseJson(clip, Time), _bones);
         foreach (var extra in _extras)
         {
-            if (_resolve(extra.Actor) is not { } other) continue;
+            if (_resolve(extra.Actor) is not { } other)
+            {
+                extra.Forget();
+                continue;
+            }
             if (!extra.Frozen)
             {
                 var (pos, rot, _) = _brio.GetModelTransform(other);
@@ -475,8 +485,7 @@ public sealed class ClipPlayer : IDisposable
         foreach (var extra in _extras)
         {
             if (extra.Original is { } o && _resolve(extra.Actor) is { } other) _brio.SetModelTransform(other, o.Position, o.Rotation);
-            extra.Original = null;
-            extra.Frozen = false;
+            extra.Forget();
         }
         if (_moved && _base is { } b && Actor is { } index && _resolve(index) is { } actor)
             _brio.SetModelTransform(actor, b.Position, b.Rotation);

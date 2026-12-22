@@ -265,6 +265,14 @@ public sealed class GoboWindow : Window
     public override void OnClose()
     {
         _service.GoboDragging = false;
+        ReleasePreview();
+    }
+
+    /// <summary>放掉预览贴图，包括还在做的那张（关窗口、卸载插件时）。</summary>
+    public void ReleasePreview()
+    {
+        _previewTask?.ContinueWith(t => t.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+        _previewTask = null;
         _previewWrap?.Dispose();
         _previewWrap = null;
         _previewImage = null;

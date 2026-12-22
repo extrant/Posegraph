@@ -651,7 +651,7 @@ public sealed class LibraryWindow : Window, IDisposable
         if (_library.KnownHash(path) is { } lit && _library.HasLighting(lit)) text += Loc.T("\n有保存的灯光（套姿势时一并恢复）");
         if (_library.KnownHash(path) is { } h && _library.AuxCount(h) is var aux and > 0)
             text += Loc.F("\n挂了 {0} 张辅助视角图（右键「辅助视角」管理）", aux);
-        return text + Loc.T("\n双击打开到主窗口，右键更多操作");
+        return text + (_library.IsExpression(path) ? Loc.T("\n双击打开到表情页，右键更多操作") : Loc.T("\n双击打开到主窗口，右键更多操作"));
     }
 
     private static string Ellipsize(string text, float width)

@@ -78,7 +78,8 @@ public sealed partial class MainWindow : Window, IDisposable
 
     /// <summary>姿势编辑器（实验，只有 Debug 版接上）：开始 / 完成 / 取消 / 是否在编辑 / 提示。</summary>
     public sealed record PoseEditorHooks(Func<int?, Task<string?>> Start, Action Finish, Action Cancel, Func<bool> Active, Action DrawPanel,
-                                         Func<Dictionary<string, float[]>?> Gaze, Action Undo, Action Redo, Func<(int Undo, int Redo)> History);
+                                         Func<Dictionary<string, float[]>?> Gaze, Action Undo, Action Redo, Func<(int Undo, int Redo)> History,
+                                         Func<string?> Leave);
 
     public PoseEditorHooks? PoseEditor { get; set; }
 
@@ -179,6 +180,7 @@ public sealed partial class MainWindow : Window, IDisposable
     private int? _pushedIndex;             // 应用过姿势的角色：外貌变化重算后自动再应用
     private string? _pushStatus;           // 下一次应用成功时显示的状态（代替"已应用到角色"）
     private readonly Dictionary<string, string> _backups = new();   // 身份 → 第一次应用前的姿势
+    private readonly HashSet<string> _appliedOnce = [];              // 这次进 GPose 以来套过姿势的身份（备份不再换）
     private bool _resetPending;                                     // 换了种族：下次应用前先清除 Brio 残留姿势
     private readonly HashSet<string> _cleanSignatures = new();      // 已清除过 Brio 姿势的身份：骨长不符也信游戏值
     private string? _actorKey;                                      // 上面这些状态属于哪个角色（ActorIdentity.Key）
@@ -237,7 +239,11 @@ public sealed partial class MainWindow : Window, IDisposable
             _ = Task.Run(async () =>
             {
                 try { await _client.HealthAsync(); }   // 已有后端在跑（比如手动启动的）就不再启动
-                catch { _process.Start(_config); }
+                catch
+                {
+                    try { _process.Start(_config); }
+                    catch (Exception ex) { SetError(Loc.F("自动启动后端失败：{0}", ex.Message)); }
+                }
             });
     }
 
@@ -252,13 +258,13 @@ public sealed partial class MainWindow : Window, IDisposable
     public void Dispose()
     {
         _applier.Applied -= OnPoseApplied;
+        _updater.Dispose();   // 先于停后端：正在等新版启动的更新不能把「被关掉」当成启动失败去回滚
         if (_config.StopBackendOnExit)
             _process.Stop();
         _process.Dispose();
         Recognition.Dispose();
         Library.Save();
         _client.Dispose();
-        _updater.Dispose();
         _texture?.Dispose();
         _newTexture?.Dispose();
     }
@@ -370,7 +376,7 @@ public sealed partial class MainWindow : Window, IDisposable
         if (!_clientState.IsGPosing)
         {
             _actors = [];
-            if (_actorKey is not null || _actorStates.Count > 0) ForgetActors();
+            if (_actorKey is not null || _actorStates.Count > 0) LeaveGpose();
             return;
         }
         _actors = _brio.GetActors().Where(Races.IsPoseable).Select(a => ((int)a.ObjectIndex, a.Name.TextValue)).ToArray();
@@ -466,6 +472,8 @@ public sealed partial class MainWindow : Window, IDisposable
     public void LeaveGpose()
     {
         _actors = [];
+        // 编辑到一半就退出了：最后的姿势还在，存进这张图的修正（要在忘掉「推送过的姿势」之前拿到它）
+        if (PoseEditor?.Leave() is { } left) SaveLeftEdit(_pushed, left, PoseEditor.Gaze());
         ForgetActors();
     }
 
@@ -474,6 +482,7 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         _actorStates.Clear();
         _backups.Clear();
+        _appliedOnce.Clear();
         _cleanSignatures.Clear();
         _actorKey = null;
         _reference = null;
@@ -647,7 +656,7 @@ public sealed partial class MainWindow : Window, IDisposable
             return;
         }
         _recognizing = true;
-        _imagePath = path;
+        if (_session is null) _imagePath = path;   // 还开着别的图时，识别成功才换过去：失败了界面上仍是那张，存图库、记修正也要是那张
         var cached = !force && Library.KnownHash(path) is { } known && Library.HasCache(known);
         SetStatus(cached ? Loc.T("读取识别缓存…") : ModelReady ? Loc.T("识别中…") : Loc.T("加载模型并识别中（约 10~20 秒）…"), Yellow);
         _ = Task.Run(async () =>
@@ -662,6 +671,7 @@ public sealed partial class MainWindow : Window, IDisposable
                 var tex = await _textures.CreateFromImageAsync(png);
                 Interlocked.Exchange(ref _newTexture, tex)?.Dispose();
                 _session = info;
+                _imagePath = path;
                 _imageSha1 = sha1;
                 _sessionKey = sha1;
                 _mergeSession = false;
@@ -806,9 +816,10 @@ public sealed partial class MainWindow : Window, IDisposable
                 var reference = await ReferenceAsync();
                 var trust = _referenceSignature is { } sig && _cleanSignatures.Contains(sig);
                 RetargetResult? result = null;
+                var person = _person;
                 try
                 {
-                    result = await _client.RetargetAsync(session.SessionId, _person, _params.Clone(), reference,
+                    result = await _client.RetargetAsync(session.SessionId, person, _params.Clone(), reference,
                                                          _raceOverride ?? _detectedRace, trust, _useAux, OnionInputs());
                 }
                 catch (BackendException ex) when (ex.StatusCode == 404 && !restored && _imageSha1 is not null)
@@ -836,6 +847,7 @@ public sealed partial class MainWindow : Window, IDisposable
                 }
                 _result = result;
                 if (push) await PushAsync(result.Pose);
+                MentionPhotoHints(session.SessionId, person, result);
             } while (_rtDirty || _rtPush);
         }
         catch (Exception ex)
@@ -856,6 +868,7 @@ public sealed partial class MainWindow : Window, IDisposable
         if (await _applier.IdentifyAsync(_actor) is { } id)
         {
             _cleanSignatures.Add(id.Signature);
+            _appliedOnce.Remove(id.Signature);
             _backups.Remove(id.Signature);   // 清除前读到的是残留的错误姿势，不能拿来还原
         }
         _pushStatus ??= Loc.T("已清除换种族前残留的 Brio 姿势并重新应用");
@@ -879,6 +892,16 @@ public sealed partial class MainWindow : Window, IDisposable
         return pose;
     }
 
+    /// <summary>
+    /// 第一次给这个角色套姿势前，把「还原」的备份换成此刻的姿势：之前那份是第一次算预览时读的，中间可能又在 Brio 里摆过。
+    /// </summary>
+    private async Task BackupBeforeFirstApplyAsync(int? actor)
+    {
+        if (await _applier.IdentifyAsync(actor) is not { } id || _appliedOnce.Contains(id.Signature)) return;
+        if (await _applier.GetPoseAsync(id.Index) is not { } pose) return;
+        if (_appliedOnce.Add(id.Signature)) _backups[id.Signature] = pose;
+    }
+
     private async Task PushAsync(string pose)
     {
         if (!_clientState.IsGPosing)
@@ -888,6 +911,7 @@ public sealed partial class MainWindow : Window, IDisposable
         }
         var status = _pushStatus ?? Loc.T("已应用到角色");
         _pushStatus = null;
+        await BackupBeforeFirstApplyAsync(_actor);
         var (error, index) = await _applier.ApplyToAsync(_actor, pose);
         if (error is null)
         {
@@ -1068,7 +1092,8 @@ public sealed partial class MainWindow : Window, IDisposable
         {
             if (Library.AuxCount(sha1) > 0) await Recognition.AttachAuxAsync(info.SessionId, sha1);
             var fix = Library.ReadCorrection(sha1);
-            return await RetargetAndApplyAsync(actor, info.SessionId, 0, fix?.Params.Clone() ?? LoadParams(_config.DefaultPreset));
+            return await RetargetAndApplyAsync(actor, info.SessionId, 0, fix?.Params.Clone() ?? LoadParams(_config.DefaultPreset),
+                                               foreign: sha1 != _imageSha1);
         }
         finally
         {
@@ -1080,22 +1105,23 @@ public sealed partial class MainWindow : Window, IDisposable
     /// 会话里的第 person 个人按参数 p 重定向并应用到角色：骨长按这个角色的游戏姿势；像换种族前残留的 Brio 姿势时先清除再算。
     /// 返回错误信息，成功为 null（拆分模式、合并模式共用）。
     /// </summary>
-    private async Task<string?> RetargetAndApplyAsync(int actor, string sid, int person, RetargetParams p)
+    private async Task<string?> RetargetAndApplyAsync(int actor, string sid, int person, RetargetParams p, bool foreign = false)
     {
         if (await _applier.IdentifyAsync(actor) is not { } id) return Loc.T("找不到角色");
         var race = (id.Key == _actorKey ? _raceOverride : _actorStates.GetValueOrDefault(id.Key)?.RaceOverride) ?? id.Race;
         var trust = _cleanSignatures.Contains(id.Signature);
         var reference = await _applier.GetPoseAsync(actor);
-        if (reference is not null) _backups.TryAdd(id.Signature, reference);
         var r = await _client.RetargetAsync(sid, person, p, reference, race, trust);
         if (r.ReferenceStale && !trust && await _applier.ResetPoseAsync(actor))
         {
             _cleanSignatures.Add(id.Signature);
+            _appliedOnce.Remove(id.Signature);
             _backups.Remove(id.Signature);
             reference = await _applier.GetPoseAsync(actor);
             r = await _client.RetargetAsync(sid, person, p, reference, race, true);
         }
-        return await _applier.ApplyAsync(actor, r.Pose);
+        await BackupBeforeFirstApplyAsync(actor);
+        return await _applier.ApplyAsync(actor, r.Pose, foreign: foreign);
     }
 
     /// <summary>主窗口当前打开的图（角色列表里「用主窗口当前的图」）。</summary>
@@ -1824,10 +1850,17 @@ public sealed partial class MainWindow : Window, IDisposable
         else UiText.Fit((saved ? Loc.T("已保存修正") : Loc.T("默认值")) + detail, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], room);
         ImGui.SameLine(ImGui.GetContentRegionMax().X - trashWidth);
         if (IconButton("##clearFix", FontAwesomeIcon.Trash, Loc.T("删除这张图保存的修正（当前调整不变）"), saved))
+            ImGui.OpenPopup("##clearFixConfirm");
+        if (ImGui.BeginPopup("##clearFixConfirm"))
         {
-            Library.DeleteCorrection(sha1!);
-            _savedFix = null;
-            SetStatus(Loc.T("已删除这张图保存的修正"), Yellow);
+            ImGui.TextUnformatted(Loc.T("删掉后找不回来"));
+            if (ImGui.MenuItem(Loc.T("确定删除")) && saved)
+            {
+                Library.DeleteCorrection(sha1!);
+                _savedFix = null;
+                SetStatus(Loc.T("已删除这张图保存的修正"), Yellow);
+            }
+            ImGui.EndPopup();
         }
         if (_auxViews.Length == 0) return;
         if (ImGui.Checkbox(Loc.F("使用辅助视角（{0} 张）", _auxViews.Length), ref _useAux)) RequestRetarget(_config.PushOnRelease);
@@ -2065,7 +2098,7 @@ public sealed partial class MainWindow : Window, IDisposable
         ImGui.SameLine();
         if (IconButton("##deselect", FontAwesomeIcon.Times, Loc.T("取消选中")))
             _selected = null;
-        foreach (var w in _result?.Warnings.Where(w => w.Bone == bone) ?? [])
+        foreach (var w in _result?.Warnings.Where(w => w.Bone == bone && w.Kind is null) ?? [])
         {
             ImGui.SameLine();
             ImGui.TextColored(w.Level == "bad" ? Red : Yellow, $"{w.Value:0}°/{w.Limit:0}°");
@@ -2270,15 +2303,17 @@ public sealed partial class MainWindow : Window, IDisposable
         }
         foreach (var w in r.Race?.Warnings ?? [])
             ImGui.TextColored(Yellow, w);
-        if (r.Warnings.Length == 0)
-        {
+        if (r.Warnings.All(w => w.Kind is not null))
             ImGui.TextColored(Green, Loc.T("没有发现超出游戏常见范围的关节"));
-            return;
-        }
         for (var i = 0; i < r.Warnings.Length; i++)
         {
             var w = r.Warnings[i];
             var color = w.Level == "bad" ? Red : w.Level == "warn" ? Yellow : Grey;
+            if (w.Kind is { } kind)
+            {
+                DrawPhotoHint(w, kind, color);
+                continue;
+            }
             StatusIcon(w.Level == "info" ? FontAwesomeIcon.InfoCircle : FontAwesomeIcon.ExclamationTriangle, color,
                        Loc.F("{0}：{1:0.#}（阈值 {2:0.#}）", w.Bone, w.Value, w.Limit));
             ImGui.TextWrapped(Loc.F("{0}：{1}", JointLabel(w.Bone), w.Message));
@@ -2301,6 +2336,52 @@ public sealed partial class MainWindow : Window, IDisposable
             ImGui.Spacing();
         }
     }
+
+    /// <summary>输入框后面跟着自己的标签和一个图标按钮时，输入框该多宽（按标签的实际宽度留，界面放大时按钮也不会被裁掉）。</summary>
+    private static float InputWidthBeforeButton(string label)
+    {
+        var style = ImGui.GetStyle();
+        var after = style.ItemInnerSpacing.X + ImGui.CalcTextSize(label.Split("##")[0]).X + style.ItemSpacing.X + ImGui.GetFrameHeight() * 1.5f;
+        return MathF.Max(ImGui.GetContentRegionAvail().X - after, ImGui.GetFrameHeight() * 3);
+    }
+
+    /// <summary>照片本身的问题（肢体被挡住 / 不在画面里、可能没扶正）：不是关节角度，没有阈值。</summary>
+    private void DrawPhotoHint(PoseWarning w, string kind, Vector4 color)
+    {
+        StatusIcon(w.Level == "note" ? FontAwesomeIcon.InfoCircle : FontAwesomeIcon.ExclamationTriangle, color,
+                   kind == "tilt" ? Loc.T("整个人的朝向") : JointLabel(w.Bone));
+        ImGui.TextWrapped(w.Message);
+        if (kind == "hidden")
+        {
+            ItemTip(Loc.T("点击在 3D 页查看这个关节"));
+            if (ImGui.IsItemClicked())
+            {
+                _selected = w.Bone;
+                _selectTab = 1;
+            }
+        }
+        if (kind == "tilt" && w.Pitch is { } pitch)
+        {
+            if (ImGui.SmallButton(Loc.F("扶正（俯仰设为 {0:0}°）", pitch) + "##upright"))
+            {
+                _params.RootRotation[0] = pitch;
+                RequestRetarget(_config.PushOnRelease);
+            }
+            ItemTip(Loc.T("人在照片里本来就弯着腰、躺着时不要点。点完可以在「调整」页的整体旋转里微调或归零"));
+        }
+        ImGui.Spacing();
+    }
+
+    /// <summary>新识别的图第一次算完：有猜的肢体或可能没扶正时，在状态后面提一句（只提一次）。</summary>
+    private void MentionPhotoHints(string sessionId, int person, RetargetResult result)
+    {
+        if (_hintedFor == (sessionId, person)) return;
+        _hintedFor = (sessionId, person);
+        var n = result.Warnings.Count(w => w.Kind is "hidden" or "tilt");
+        if (n > 0 && _statusColor != Red) SetStatus(_statusText + Loc.F("；有 {0} 处可能不准，看「提示」页", n), Yellow);
+    }
+
+    private (string Sid, int Person)? _hintedFor;
 
     // ---------------- 设置页
 
@@ -2359,7 +2440,7 @@ public sealed partial class MainWindow : Window, IDisposable
             }, null, true);
         ItemTip(Loc.T("一键包解压后的目录（含 python 与 backend 两个文件夹），会自动填好下面两项"));
         var python = _config.BackendPython;
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight() - 60);
+        ImGui.SetNextItemWidth(InputWidthBeforeButton("python"));
         if (ImGui.InputText("python##py", ref python, 512)) { _config.BackendPython = python.Trim('"'); changed = true; }
         ItemTip(Loc.T(@"后端的 python.exe：<后端文件夹>\python\python.exe（源码安装是 backend\.venv\Scripts\python.exe）"));
         ImGui.SameLine();
@@ -2376,7 +2457,7 @@ public sealed partial class MainWindow : Window, IDisposable
             }, 1, null, true);
 
         var dir = _config.BackendDir;
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight() - 60);
+        ImGui.SetNextItemWidth(InputWidthBeforeButton(Loc.T("目录##dir")));
         if (ImGui.InputText(Loc.T("目录##dir"), ref dir, 512)) { _config.BackendDir = dir.Trim('"'); changed = true; }
         ItemTip(Loc.T("backend 目录（含 src\\posegraph）"));
         ImGui.SameLine();
@@ -2509,7 +2590,7 @@ public sealed partial class MainWindow : Window, IDisposable
     private static readonly (string Key, string Label, string Tip)[] Devices =
     [
         ("auto", "自动", "可用显存足够（约 3GB）时用 GPU，否则用 CPU"),
-        ("cuda", "GPU", "总是用显卡（约 1.5 秒/张）。显存紧张时可能拖慢甚至挤崩游戏"),
+        ("cuda", "GPU", "总是用显卡（每张约 0.6～1.5 秒，开了快速识别更快）。显存紧张时可能拖慢甚至挤崩游戏"),
         ("cpu", "CPU", "不占显存（约 10 秒/张，取决于 CPU），内存约需 4GB"),
     ];
 
@@ -2553,7 +2634,7 @@ public sealed partial class MainWindow : Window, IDisposable
                              _config.FastRecognition ? Loc.T("快速识别开着时 MHR 只有约 29MB，直接放显卡，这一项不起作用")
                                                      : Loc.T("显存约省 750MB，结果一致，每张约慢 0.5 秒"));
         changed |= Check(Loc.T("快速识别"), _config.FastRecognition, v => _config.FastRecognition = v, Loc.T("左右手合成一批识别、跳过 MHR 的修正形变（移植自 Fast SAM 3D Body）：单人约快一倍，结果几乎一样。\n改了要重新加载模型"));
-        changed |= Check(Loc.T("深度辅助识别"), _config.UseDepth, v => _config.UseDepth = v, Loc.T("用 MoGe 估照片深度：焦距更准，多人时按前后关系修正，看得见地面时按地面扶正。\n每张多约 0.5 秒、显存多约 0.75GB（RTX 4070）；改了要「重新识别」才看得到"));
+        changed |= Check(Loc.T("深度辅助识别"), _config.UseDepth, v => _config.UseDepth = v, Loc.T("用 MoGe 估照片深度：焦距更准，多人时按前后关系修正，看得见地面时按地面扶正。\n每张多约 0.5 秒、显存平时多约 0.75GB、识别时最高多约 1.3GB（RTX 4070）；改了要「重新识别」才看得到"));
         changed |= DrawRecognitionConcurrencySettings();
         return changed;
     }

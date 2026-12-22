@@ -91,9 +91,25 @@ public sealed class BrioBridge(IDalamudPluginInterface pi)
         return true;
     }
 
-    /// <summary>角色现在的模型位置、旋转、缩放（合并模式复刻站位读这个，和 SetModelTransform 一致）。</summary>
+    /// <summary>
+    /// 角色的身高系数：CharacterBase 0x2A0 和 0x2A4 两个 float 相乘（偏移照 Brio 的 BrioCharacterBase）；读不到为 1。
+    /// Brio IPC 给的缩放里没有它，不乘的话身高越偏离默认值，按骨骼算出来的世界坐标偏得越多。必须在主线程调用。
+    /// </summary>
+    public static unsafe float Height(IGameObject actor)
+    {
+        var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)actor.Address;
+        if (go == null || go->DrawObject == null) return 1f;
+        var draw = (byte*)go->DrawObject;
+        var height = *(float*)(draw + 0x2A0) * *(float*)(draw + 0x2A4);
+        return height is > 0.05f and < 20f ? height : 1f;
+    }
+
+    /// <summary>角色现在的模型位置、旋转、缩放（缩放含身高系数；位置、旋转和 SetModelTransform 一致）。</summary>
     public (System.Numerics.Vector3? Position, System.Numerics.Quaternion? Rotation, System.Numerics.Vector3? Scale) GetModelTransform(IGameObject actor)
-        => _getModelTransform.Invoke(actor);
+    {
+        var (position, rotation, scale) = _getModelTransform.Invoke(actor);
+        return (position, rotation, scale is { } s ? s * Height(actor) : null);
+    }
 
     /// <summary>移动角色（合并模式复刻站位）：世界坐标与旋转，缩放不变。</summary>
     public bool SetModelTransform(IGameObject actor, System.Numerics.Vector3 position, System.Numerics.Quaternion rotation)
