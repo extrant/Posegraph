@@ -1170,6 +1170,8 @@ public static partial class Loc
         ["正在重算片段…"] = "Recomputing the clip…",
         ["（{0}）"] = " ({0})",
         ["重算失败：{0}"] = "Recompute failed: {0}",
+        ["{0} 已重算存盘；已经打开了别的片段，没有换过去"] = "{0} was recomputed and saved; another clip is open now, so it was not switched to",
+        ["已经打开了别的片段，刚才的修正没有做"] = "Another clip was opened, so that correction was not made",
         ["表情权重"] = "Expression weights",
         ["所有表情的幅度倍数：视频里本来就比照片保守（再打七折），不明显时调大，夸张时调小"] = "Multiplier for all expressions: video is already more conservative than photos (an extra 70%); raise it if the face is too subtle, lower it if exaggerated",
         ["这个片段没有识别原始数据（旧版本识别的）：权重只对下次识别生效"] = "This clip has no recognition data (made by an older version): the weights only apply to the next recognition",

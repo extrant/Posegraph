@@ -44,8 +44,6 @@ public sealed partial class VideoWindow
     private int _editPerson;
     private int _poseGroup = 2;
     private volatile bool _editBusy;
-    private readonly Stack<List<ClipKey>> _undo = new();
-    private readonly Stack<List<ClipKey>> _redo = new();
 
     /// <summary>这次换上的修正从哪来：普通改动（记撤销、清掉重做）、撤销（旧的进重做）、重做（旧的进撤销）。</summary>
     private enum EditHistory
@@ -70,8 +68,6 @@ public sealed partial class VideoWindow
     private void RememberEditContext(string clipPath, string? rawPath, ClipRebuildRequest request, string? rawId = null)
     {
         _editContext = rawPath is null ? null : new EditContext(clipPath, rawPath, request) { RawId = rawId };
-        _undo.Clear();
-        _redo.Clear();
         _selectedKey = null;
     }
 
@@ -235,11 +231,11 @@ public sealed partial class VideoWindow
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        using (ImRaii.Disabled(_undo.Count == 0 || _editBusy))
+        using (ImRaii.Disabled(clip.Undo.Count == 0 || _editBusy))
             if (ImGuiComponents.IconButton("##editUndo", FontAwesomeIcon.Undo)) Undo();
         Tip(Loc.T("撤销上一次修正"));
         ImGui.SameLine();
-        using (ImRaii.Disabled(_redo.Count == 0 || _editBusy))
+        using (ImRaii.Disabled(clip.Redo.Count == 0 || _editBusy))
             if (ImGuiComponents.IconButton("##editRedo", FontAwesomeIcon.Redo)) Redo();
         Tip(Loc.T("重做"));
 
@@ -379,15 +375,15 @@ public sealed partial class VideoWindow
 
     private void Undo()
     {
-        if (_undo.Count == 0 || _editBusy) return;
-        var edits = _undo.Pop();
+        if (_editBusy || _player.Clip is not { Undo.Count: > 0 } clip) return;
+        var edits = clip.Undo.Pop();
         _ = Task.Run(() => CommitAsync(edits, Loc.T("已撤销"), null, EditHistory.Undo));
     }
 
     private void Redo()
     {
-        if (_redo.Count == 0 || _editBusy) return;
-        var edits = _redo.Pop();
+        if (_editBusy || _player.Clip is not { Redo.Count: > 0 } clip) return;
+        var edits = clip.Redo.Pop();
         _ = Task.Run(() => CommitAsync(edits, Loc.T("已重做"), null, EditHistory.Redo));
     }
 
@@ -540,12 +536,17 @@ public sealed partial class VideoWindow
                 return null;
             }
             SetStatus(Loc.T("第一次修正：先按角色现在的骨长整段重算一次…"), Yellow);
-            await RebuildAsync(clip, actor, Loc.T("已整段重算"));
-            if (_editContext is null || _player.Clip?.Path != _editContext.ClipPath) return null;
+            if (!await RebuildAsync(clip, actor, Loc.T("已整段重算")))
+            {
+                if (_player.Clip != clip) SetStatus(Loc.T("已经打开了别的片段，刚才的修正没有做"), Yellow);
+                return null;
+            }
         }
-        if (_editContext.RawId is null)
-            _editContext.RawId = (await _main.Client.UploadRawAsync(await File.ReadAllBytesAsync(_editContext.RawPath))).RawId;
-        return _editContext;
+        if (_editContext is not { } ctx) return null;
+        ctx.RawId ??= (await _main.Client.UploadRawAsync(await File.ReadAllBytesAsync(ctx.RawPath))).RawId;
+        if (_player.Clip?.Path == ctx.ClipPath) return ctx;
+        SetStatus(Loc.T("已经打开了别的片段，刚才的修正没有做"), Yellow);   // 上传期间换的：不能修到新打开的上面
+        return null;
     }
 
     /// <summary>调后端（用原始数据编号）；失败时重新上传原始数据再试一次（后端重启后编号就没了）。</summary>
@@ -595,14 +596,14 @@ public sealed partial class VideoWindow
                 switch (history)
                 {
                     case EditHistory.Normal:
-                        _undo.Push(CloneEdits(clip.Edits));
-                        _redo.Clear();
+                        clip.Undo.Push(CloneEdits(clip.Edits));
+                        clip.Redo.Clear();
                         break;
                     case EditHistory.Undo:
-                        _redo.Push(CloneEdits(clip.Edits));
+                        clip.Redo.Push(CloneEdits(clip.Edits));
                         break;
                     case EditHistory.Redo:
-                        _undo.Push(CloneEdits(clip.Edits));
+                        clip.Undo.Push(CloneEdits(clip.Edits));
                         break;
                 }
                 foreach (var p in people)

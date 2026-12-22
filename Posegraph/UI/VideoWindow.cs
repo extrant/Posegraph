@@ -183,10 +183,11 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
         });
     }
 
-    /// <summary>用片段的识别原始数据按角色现在的种族 / 骨长 / 表情权重重算，存盘（种族没变写回原文件，变了另存一份）并换上。</summary>
-    private async Task RebuildAsync(Clip clip, int actor, string done, string? body = null)
+    /// <summary>用片段的识别原始数据按角色现在的种族 / 骨长 / 表情权重重算，存盘（种族没变写回原文件，变了另存一份）并换上。
+    /// 返回有没有换上：重算失败、重算期间打开了别的片段时为 false。</summary>
+    private async Task<bool> RebuildAsync(Clip clip, int actor, string done, string? body = null)
     {
-        if (clip.RawPath is not { } rawPath || _rebuilding) return;
+        if (clip.RawPath is not { } rawPath || _rebuilding) return false;
         _rebuilding = true;
         SetStatus(Loc.T("正在重算片段…"), Yellow);
         try
@@ -211,15 +212,21 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
             var json = await _main.Client.RebuildClipAsync(raw.RawId, RequestWithEdits(request, clip.Edits));
             var path = Clip.SaveRebuilt(json, clip, body);
             var rebuilt = Clip.Load(path);
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (!await _player.ReplaceAsync(clip, rebuilt, actors, time))
+            {
+                SetStatus(Loc.F("{0} 已重算存盘；已经打开了别的片段，没有换过去", name), Green);
+                return false;
+            }
             RememberEditContext(path, rebuilt.RawPath, request, raw.RawId);
-            _player.Load(rebuilt, actors);
-            _player.Seek(time);
-            SetStatus(done + Loc.F("（{0}）", Path.GetFileNameWithoutExtension(path)), Green);
+            SetStatus(done + Loc.F("（{0}）", name), Green);
+            return true;
         }
         catch (Exception ex)
         {
             _skipBody = body;
             SetStatus(Loc.F("重算失败：{0}", ex.Message), Yellow);
+            return false;
         }
         finally { _rebuilding = false; }
     }

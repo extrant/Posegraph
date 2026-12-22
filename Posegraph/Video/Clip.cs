@@ -62,6 +62,10 @@ public sealed class Clip
     /// <summary>时间轴修正的关键帧（meta.edits），按时间排好。骨骼帧里已经带上了它们（后端生成时施加）。</summary>
     public List<ClipKey> Edits { get; set; } = [];
 
+    /// <summary>时间轴修正的撤销 / 重做记录（只在内存里）。跟着片段走：打开别的片段、重算后都从空的开始，不会把这个片段的修正换到别的上。</summary>
+    public Stack<List<ClipKey>> Undo { get; } = new();
+    public Stack<List<ClipKey>> Redo { get; } = new();
+
     /// <summary>有走位和镜头轨道（新版后端识别 / 重算的）。</summary>
     public bool HasWalkTracks => Root.Length == FrameCount && FrameCount > 0 && Tracks.ContainsKey("original");
 

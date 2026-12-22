@@ -141,28 +141,39 @@ public sealed class ClipPlayer : IDisposable
     public void Load(Clip? clip, int? actor) => Load(clip, [actor]);
 
     /// <summary>多人片段：actors[i] 是片段里第 i 个人对应的游戏角色（第一个是主角，镜头、走位按他；配角按站位摆在他旁边）。</summary>
-    public void Load(Clip? clip, IReadOnlyList<int?> actors)
+    public void Load(Clip? clip, IReadOnlyList<int?> actors) => _framework.RunOnFrameworkThread(() => Set(clip, actors));
+
+    /// <summary>
+    /// 把 from 换成重算好的 to，停在第 time 秒；完成时已经换上了（Load 要等下一帧才换，紧接着读 Clip 拿到的还是旧的）。
+    /// 播放器里已经不是 from（重算期间打开了别的片段）就不换，返回 false。
+    /// </summary>
+    public Task<bool> ReplaceAsync(Clip from, Clip to, IReadOnlyList<int?> actors, double time) => _framework.RunOnFrameworkThread(() =>
     {
-        _framework.RunOnFrameworkThread(() =>
-        {
-            RestoreBase();
-            Clip = clip;
-            Actor = actors.Count > 0 ? actors[0] : null;
-            Actors = [.. actors];
-            _extras = [];
-            for (var p = 1; clip is not null && p < Math.Min(actors.Count, clip.People.Length); p++)
-                if (actors[p] is { } a && a != Actor && _extras.All(e => e.Actor != a) && clip.People[p].Offset.Length > 0)
-                    _extras.Add(new Extra(p, a, new HashSet<string>(clip.People[p].Bones, StringComparer.Ordinal)));
-            _bones = clip is { People.Length: > 0 } c ? new HashSet<string>(c.People[0].Bones, StringComparer.Ordinal) : [];
-            _direct.Invalidate();
-            Time = 0;
-            Playing = false;
-            _base = null;
-            _framing = null;
-            _view = clip?.View ?? ClipView.Default;
-            _frozen = false;
-            _dirty = true;
-        });
+        if (Clip != from) return false;
+        Set(to, actors);
+        Seek(time);
+        return true;
+    });
+
+    private void Set(Clip? clip, IReadOnlyList<int?> actors)
+    {
+        RestoreBase();
+        Clip = clip;
+        Actor = actors.Count > 0 ? actors[0] : null;
+        Actors = [.. actors];
+        _extras = [];
+        for (var p = 1; clip is not null && p < Math.Min(actors.Count, clip.People.Length); p++)
+            if (actors[p] is { } a && a != Actor && _extras.All(e => e.Actor != a) && clip.People[p].Offset.Length > 0)
+                _extras.Add(new Extra(p, a, new HashSet<string>(clip.People[p].Bones, StringComparer.Ordinal)));
+        _bones = clip is { People.Length: > 0 } c ? new HashSet<string>(c.People[0].Bones, StringComparer.Ordinal) : [];
+        _direct.Invalidate();
+        Time = 0;
+        Playing = false;
+        _base = null;
+        _framing = null;
+        _view = clip?.View ?? ClipView.Default;
+        _frozen = false;
+        _dirty = true;
     }
 
     public void SetActor(int? actor)
