@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.Loader;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -78,6 +80,52 @@ public sealed class BrioDirectPose
             _skeletonOf = null;   // 内部结构对不上：这个片段不再试，Invalidate 后重找
             return null;
         }
+    }
+
+    /// <summary>
+    /// 这些骨骼在 Brio 里现有的增量，写成一段文字：两次相同 = 这期间没人在 Brio 里动过它们（游戏自己转头、动画在播都不影响）。
+    /// 一根都没有时是空串；还有没执行的导入、或读不到内部数据时返回 null。必须在游戏主线程调用。
+    /// </summary>
+    public string? Stacks(IGameObject actor, IReadOnlySet<string> bones)
+    {
+        try
+        {
+            if (!_resolved) Resolve();
+            if (_skeletonOf?.Invoke(actor) is not { } skeleton || _pending?.GetValue(skeleton) is not false
+                || _poseInfo?.GetValue(skeleton) is not { } info) return null;
+            return Describe(info, bones);
+        }
+        catch (Exception)
+        {
+            return null;   // 内部结构对不上：调用方退回只比角度
+        }
+    }
+
+    /// <summary>Brio 的 PoseInfo 里这些骨骼的增量；成员对不上时 null。</summary>
+    private static string? Describe(object info, IReadOnlySet<string> bones)
+    {
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        if (info.GetType().GetField("_poses", any)?.GetValue(info) is not IDictionary poses) return null;
+        var lines = new List<string>();
+        foreach (DictionaryEntry entry in poses)
+        {
+            var name = entry.Key.GetType().GetProperty("BoneName")?.GetValue(entry.Key) as string;
+            if (name is null || entry.Value?.GetType().GetProperty("Stacks")?.GetValue(entry.Value) is not IEnumerable stacks) return null;
+            if (!bones.Contains(name)) continue;
+            var text = "";
+            foreach (var stack in stacks)
+            {
+                if (stack.GetType().GetProperty("Transform")?.GetValue(stack) is not { } t
+                    || stack.GetType().GetProperty("IKInfo")?.GetValue(stack) is not { } ik) return null;
+                var type = t.GetType();
+                if (type.GetField("Position")?.GetValue(t) is not Vector3 p || type.GetField("Rotation")?.GetValue(t) is not Quaternion r
+                    || type.GetField("Scale")?.GetValue(t) is not Vector3 s || ik.GetType().GetField("Enabled")?.GetValue(ik) is not bool on) return null;
+                text += FormattableString.Invariant($"|{p.X:R},{p.Y:R},{p.Z:R},{r.X:R},{r.Y:R},{r.Z:R},{r.W:R},{s.X:R},{s.Y:R},{s.Z:R},{on}");
+            }
+            if (text.Length > 0) lines.Add(entry.Key + text);
+        }
+        lines.Sort(StringComparer.Ordinal);
+        return string.Join('\n', lines);
     }
 
     /// <summary>id => bones.Contains(id.BoneName)，同一组骨骼只编译一次。</summary>

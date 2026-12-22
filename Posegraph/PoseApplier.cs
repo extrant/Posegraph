@@ -16,6 +16,9 @@ public sealed class PoseApplier(IFramework framework, IClientState clientState, 
     /// <summary>Brio 上一次导入还没执行完时最多等多久。</summary>
     private const int PendingRetryTicks = 30;
 
+    /// <summary>Brio 的 IPC 导入过 4 帧才执行，再留几帧让读回的骨骼刷新。</summary>
+    private const int ReadSettleTicks = 15;
+
     private readonly BrioDirectPose _direct = new();
 
     /// <summary>actor 为 ObjectIndex，null 表示 GPose 当前目标。必须在主线程调用。</summary>
@@ -24,6 +27,17 @@ public sealed class PoseApplier(IFramework framework, IClientState clientState, 
 
     public Task<string?> GetPoseAsync(int? actor) => framework.RunOnFrameworkThread(() =>
         clientState.IsGPosing && Resolve(actor) is { } a ? brio.GetPose(a) : null);
+
+    /// <summary>读回的姿势，以及同一帧里 Brio 对这些骨骼的增量（BrioDirectPose.Stacks，读不到时 null）。</summary>
+    public sealed record PoseReading(string Pose, string? Stacks);
+
+    /// <summary>读回姿势，用来判断用户有没有在 Brio 里改过 bones。settle：刚套完，先等 Brio 把最后一遍导入执行完。</summary>
+    public async Task<PoseReading?> ReadAsync(int index, IReadOnlySet<string> bones, bool settle = false)
+    {
+        if (settle) await framework.DelayTicks(ReadSettleTicks);
+        return await framework.RunOnFrameworkThread(() =>
+            clientState.IsGPosing && Resolve(index) is { } a && brio.GetPose(a) is { } pose ? new PoseReading(pose, _direct.Stacks(a, bones)) : null);
+    }
 
     /// <summary>
     /// 角色"身份"。Key：是哪个角色（ObjectIndex + 类型 + BaseId + 名字，Glamourer 换外貌不变，Brio 删掉再新建会变）；
@@ -141,7 +155,7 @@ public sealed class PoseApplier(IFramework framework, IClientState clientState, 
     }
 
     /// <summary>姿势 JSON 里的骨骼名；读不了时 null。</summary>
-    private static HashSet<string>? BoneNames(string poseJson)
+    public static HashSet<string>? BoneNames(string poseJson)
     {
         try
         {

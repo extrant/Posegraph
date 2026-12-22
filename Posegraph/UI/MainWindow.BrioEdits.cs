@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Numerics;
-using System.Text.Json;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Posegraph.Backend;
@@ -9,25 +6,28 @@ using Posegraph.Library;
 namespace Posegraph.UI;
 
 /// <summary>
-/// 用户应用姿势后又在 Brio 里手动改了骨骼：隔几秒读回角色姿势，和我们推送的那份比，有差别就提示「收进修正」。
+/// 用户应用姿势后又在 Brio 里手动改了骨骼：隔几秒看 Brio 对这些骨骼的增量有没有变，变了再和套好时读回的基准比，有差别就提示「收进修正」。
 /// 收进来 = 后端把改动换成调整页的关节偏移（和 3D 页拖骨骼是同一套），再按图存进图库的修正：
 /// 下次打开这张图自动套上，改别的调整值重新应用时也不会把 Brio 里的改动冲掉。
 /// 只比身体骨骼的朝向（脸部骨骼、位置、缩放不比）；辅助骨跟着主骨联动，单独改辅助骨收不进来。
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const float BrioEditMinDeg = 1f;
     private static readonly TimeSpan BrioEditPollInterval = TimeSpan.FromSeconds(2);
 
     // 最近一次推送到角色的姿势，以及当时的参数、参考姿势、角色和会话（比较、换算都以它为准）。
-    // Actor 是下拉框选的（null 是「GPose 目标」），Index、Race 是实际套到的那个角色：之后切换目标也还认得是谁
+    // Base：套好后读回的基准（刚套完、还没读到时 null）。Actor 是下拉框选的（null 是「GPose 目标」），Index、Race 是实际套到的那个角色：之后切换目标也还认得是谁
     private sealed record Pushed(string Pose, RetargetParams Params, string? Reference, bool Trust, int? Actor, int Index, string? Race,
-                                 string Sid, int Person, string? Sha1);
+                                 string Sid, int Person, string? Sha1, IReadOnlySet<string> Bones, DateTime At, PoseApplier.PoseReading? Base = null)
+    {
+        /// <summary>读回的姿势换算成「从推送的姿势改起」：扣掉游戏自己转头等本来就有的差。</summary>
+        public string Edited(string now) => Base is { } b ? PoseDiff.Rebase(now, b.Pose, Pose) : now;
+    }
 
     private Pushed? _pushed;
     private DateTime _brioPolledAt;
     private volatile bool _brioPolling;
-    private string? _brioEdited;       // 读回的、和推送时不同的姿势
+    private PoseApplier.PoseReading? _brioEdited;   // 读回的、在 Brio 里改过的姿势
     private int _brioEditCount;
     private bool _brioAbsorbing;
 
@@ -36,16 +36,49 @@ public sealed partial class MainWindow
     {
         if (_session is not { } session) return;
         var trust = _referenceSignature is { } sig && _cleanSignatures.Contains(sig);
-        _pushed = new Pushed(pose, _params.Clone(), _reference, trust, _actor, index, _raceOverride ?? _detectedRace, session.SessionId, _person, _imageSha1);
+        var bones = (PoseApplier.BoneNames(pose) ?? []).Where(PoseDiff.Counts).ToHashSet();
+        var pushed = new Pushed(pose, _params.Clone(), _reference, trust, _actor, index, _raceOverride ?? _detectedRace, session.SessionId, _person,
+                                _imageSha1, bones, DateTime.UtcNow);
+        _pushed = pushed;
+        _brioEdited = null;
+        _brioEditCount = 0;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // 这么快就进了姿势编辑器：读到的可能已经是改过的，不能当基准
+                if (await _applier.ReadAsync(index, bones, settle: true) is { } reading && !PoseEditing)
+                    Interlocked.CompareExchange(ref _pushed, pushed with { Base = reading }, pushed);
+            }
+            catch
+            {
+                // 读不到就没有基准，退回和推送的姿势比
+            }
+        });
+    }
+
+    /// <summary>角色身上已经不是当前图推送的姿势了（还原、别的页面套了别的姿势、退出 GPose）：不再比较。</summary>
+    private void ForgetPushed()
+    {
+        _pushed = null;
         _brioEdited = null;
         _brioEditCount = 0;
     }
+
+    /// <summary>任何地方给角色套好了姿势（主窗口自己推送的，随后会由 RememberPushed 重新记下）。</summary>
+    private void OnPoseApplied(PoseApplier.AppliedPose applied)
+    {
+        if (_pushed?.Index == applied.Index) ForgetPushed();
+    }
+
+    /// <summary>推送的还是现在选的角色、开着的图和人：换了以后不提示、也不能收（会收进别的图）。</summary>
+    private bool IsCurrent(Pushed pushed) => pushed.Actor == _actor && pushed.Sid == _session?.SessionId && pushed.Person == _person;
 
     /// <summary>每帧调用：在 GPose 里、推送过当前图当前人的姿势时，隔一会读回角色姿势比一比。</summary>
     private void PollBrioEdits()
     {
         if (_pushed is not { } pushed || _brioPolling || _brioAbsorbing || _rtBusy || !_clientState.IsGPosing || PoseEditing) return;
-        if (pushed.Actor != _actor || pushed.Sid != _session?.SessionId || pushed.Person != _person) return;
+        if (!IsCurrent(pushed) || (pushed.Base is null && DateTime.UtcNow - pushed.At < BrioEditPollInterval)) return;
         if (DateTime.UtcNow - _brioPolledAt < BrioEditPollInterval) return;
         _brioPolledAt = DateTime.UtcNow;
         _brioPolling = true;
@@ -53,9 +86,19 @@ public sealed partial class MainWindow
         {
             try
             {
-                var now = await _applier.GetPoseAsync(pushed.Index);
-                if (now is null || _pushed != pushed) return;
-                var count = CountEdits(pushed.Pose, now);
+                var now = await _applier.ReadAsync(pushed.Index, pushed.Bones);
+                if (now is null || !ReferenceEquals(_pushed, pushed)) return;
+                var count = 0;
+                if (now.Stacks is { } stacks && stacks == pushed.Base?.Stacks)
+                    // Brio 里没动过：有差也是游戏自己转头、动画在播，基准跟着换成现在的
+                    Interlocked.CompareExchange(ref _pushed, pushed with { Base = now }, pushed);
+                else if (now.Stacks != "")   // 空的 = 在 Brio 里重置了姿势，不是改骨骼
+                {
+                    count = PoseDiff.CountEdits(pushed.Base?.Pose ?? pushed.Pose, now.Pose, pushed.Bones);
+                    // 基准没读到增量（当时 Brio 还有导入没执行完）：姿势没差就补上
+                    if (count == 0 && now.Stacks is not null && pushed.Base?.Stacks is null)
+                        Interlocked.CompareExchange(ref _pushed, pushed with { Base = now }, pushed);
+                }
                 _brioEdited = count > 0 ? now : null;
                 _brioEditCount = count;
             }
@@ -70,33 +113,10 @@ public sealed partial class MainWindow
         });
     }
 
-    /// <summary>推送的姿势里有、现在朝向差 1° 以上的身体骨骼数（脸部 j_f_ 不算）。</summary>
-    private static int CountEdits(string pushedPose, string currentPose)
-    {
-        var before = Rotations(pushedPose);
-        var after = Rotations(currentPose);
-        var cos = MathF.Cos(BrioEditMinDeg * MathF.PI / 360f);
-        return before.Count(kv => after.TryGetValue(kv.Key, out var q) && MathF.Abs(Quaternion.Dot(kv.Value, q)) < cos);
-    }
-
-    private static Dictionary<string, Quaternion> Rotations(string json)
-    {
-        var map = new Dictionary<string, Quaternion>();
-        using var doc = JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("Bones", out var bones)) return map;
-        foreach (var bone in bones.EnumerateObject())
-        {
-            if (bone.Name.StartsWith("j_f_") || !bone.Value.TryGetProperty("Rotation", out var r) || r.GetString() is not { } text) continue;
-            var v = text.Split(',').Select(x => float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : float.NaN).ToArray();
-            if (v.Length == 4 && !v.Any(float.IsNaN)) map[bone.Name] = Quaternion.Normalize(new Quaternion(v[0], v[1], v[2], v[3]));
-        }
-        return map;
-    }
-
     /// <summary>主窗口工具栏下面的提示条：Brio 里改了几根骨骼，「收进修正」/「忽略」。</summary>
     private void DrawBrioEditsBanner()
     {
-        if (_brioEditCount <= 0 || _brioEdited is null || _pushed is null) return;
+        if (_brioEditCount <= 0 || _brioEdited is not { } edited || _pushed is not { } pushed || !IsCurrent(pushed)) return;
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(Yellow, Loc.F("检测到在 Brio 里改了 {0} 根骨骼", _brioEditCount));
         ImGui.SameLine();
@@ -109,7 +129,7 @@ public sealed partial class MainWindow
         {
             // 以现在的姿势为准，之后再改才提示
             _editorEdited = false;
-            _pushed = _pushed with { Pose = _brioEdited };
+            _pushed = pushed with { Pose = pushed.Edited(edited.Pose), Base = edited };
             _brioEdited = null;
             _brioEditCount = 0;
         }
@@ -138,12 +158,14 @@ public sealed partial class MainWindow
         try
         {
             await Task.Delay(400);   // 等编辑器最后一下写进游戏
-            if (await _applier.GetPoseAsync(pushed.Index) is not { } now) return;
+            if (await _applier.ReadAsync(pushed.Index, pushed.Bones) is not { } now) return;
+            var edited = pushed.Edited(now.Pose);
             var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, pushed.Race,
-                                                 pushed.Trust, _useAux, now);
+                                                 pushed.Trust, _useAux, edited);
             var moved = r.RootOffset is { Length: 3 } offset && !offset.SequenceEqual(pushed.Params.RootOffset);
             if (r.Changed.Length == 0 && !moved && gaze is null)
             {
+                Interlocked.CompareExchange(ref _pushed, pushed with { Pose = edited, Base = now }, pushed);
                 SetStatus(Loc.T("姿势编辑器里没有可存的改动"), Yellow);
                 return;
             }
@@ -156,7 +178,7 @@ public sealed partial class MainWindow
             if (current)
             {
                 _savedFix = FullSnapshot(_preset, _params);
-                _pushed = pushed with { Pose = now, Params = _params.Clone() };
+                _pushed = pushed with { Pose = edited, Base = now, Params = _params.Clone() };
                 RequestRetarget(false);   // 3D 页、调整页跟着更新；不重新推送（角色身上已经是这个姿势）
             }
             _brioEdited = null;
@@ -182,7 +204,8 @@ public sealed partial class MainWindow
     private void AbsorbBrioEdits()
     {
         _editorEdited = false;
-        if (_pushed is not { } pushed || _brioEdited is not { } edited) return;
+        if (_pushed is not { } pushed || _brioEdited is not { } now || !IsCurrent(pushed)) return;
+        var edited = pushed.Edited(now.Pose);
         _brioAbsorbing = true;
         SetStatus(Loc.T("正在把 Brio 里的改动收进修正…"), Yellow);
         _ = Run(async () =>
@@ -191,6 +214,11 @@ public sealed partial class MainWindow
             {
                 var r = await _client.BrioEditsAsync(pushed.Sid, pushed.Person, pushed.Params, pushed.Reference, pushed.Race,
                                                      pushed.Trust, _useAux, edited);
+                if (!IsCurrent(pushed))
+                {
+                    SetStatus(Loc.T("已经换了图或角色，Brio 里的改动没有收进修正"), Yellow);
+                    return;
+                }
                 if (r.Changed.Length == 0)
                 {
                     SetStatus(Loc.T("Brio 里改的是辅助骨、脸部或骨骼位置，收不进修正（已忽略）"), Yellow);
@@ -209,7 +237,7 @@ public sealed partial class MainWindow
                               + (r.ResidualDeg > 3 ? Loc.F("（还差 {0:0}°：部分改动是辅助骨或位置）", r.ResidualDeg) : ""), Green);
                     RequestRetarget(false);
                 }
-                _pushed = pushed with { Pose = edited, Params = _params.Clone() };
+                _pushed = pushed with { Pose = edited, Base = now, Params = _params.Clone() };
                 _brioEdited = null;
                 _brioEditCount = 0;
             }

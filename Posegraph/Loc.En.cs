@@ -1594,6 +1594,7 @@ public static partial class Loc
         ["把 Brio 里的改动存进这张图（变成 3D 页的关节偏移），下次打开自动套上。\n只收身体骨骼的朝向"] = "Saves your Brio edits with this image (as joint offsets on the 3D tab) so they come back next time.\nOnly body bone rotations are kept",
         ["忽略"] = "Ignore",
         ["正在把 Brio 里的改动收进修正…"] = "Keeping the Brio edits as a correction…",
+        ["已经换了图或角色，Brio 里的改动没有收进修正"] = "The image or actor has changed, so the Brio edits were not kept",
         ["Brio 里改的是辅助骨、脸部或骨骼位置，收不进修正（已忽略）"] = "The Brio edits are on helper bones, the face or bone positions, which can't be kept (ignored)",
         ["，已存进图库"] = ", saved to the library",
         ["已把 Brio 里 {0} 根骨骼的改动收进修正"] = "Kept the Brio edits on {0} bones as a correction",

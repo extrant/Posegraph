@@ -221,6 +221,7 @@ public sealed partial class MainWindow : Window, IDisposable
             ToPng = image => TextureImages.ToPngAsync(_textures, _readback, image),
         };
         Library.AuxChanged += OnAuxChanged;
+        _applier.Applied += OnPoseApplied;
         _process = new BackendProcess();
         _preset = config.DefaultPreset;
         _params = LoadParams(_preset);
@@ -247,6 +248,7 @@ public sealed partial class MainWindow : Window, IDisposable
 
     public void Dispose()
     {
+        _applier.Applied -= OnPoseApplied;
         if (_config.StopBackendOnExit)
             _process.Stop();
         _process.Dispose();
@@ -479,9 +481,7 @@ public sealed partial class MainWindow : Window, IDisposable
         _resetPending = false;
         _actorIvcs = null;
         // 上次推送的姿势也作废：不然再进 GPose 会拿新角色的姿势和它比，误报「在 Brio 里改了骨骼」、存错修正
-        _pushed = null;
-        _brioEdited = null;
-        _brioEditCount = 0;
+        ForgetPushed();
         _editorEdited = false;
     }
 
@@ -905,6 +905,7 @@ public sealed partial class MainWindow : Window, IDisposable
     private void Restore()
     {
         if (_currentSignature is null || !_backups.TryGetValue(_currentSignature, out var backup)) return;
+        ForgetPushed();   // 角色身上不再是这张图的姿势，不然马上会误报「在 Brio 里改了骨骼」
         _ = Run(async () =>
         {
             var error = await _applier.ApplyAsync(_actor, backup, restored: true);

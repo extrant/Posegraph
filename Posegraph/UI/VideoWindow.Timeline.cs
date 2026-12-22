@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using Dalamud.Bindings.ImGui;
@@ -20,7 +19,6 @@ namespace Posegraph.UI;
 /// </summary>
 public sealed partial class VideoWindow
 {
-    private const float EditMinDeg = 1f;
     private const double DefaultEase = 0.5;
     private static readonly TimeSpan BrioPollInterval = TimeSpan.FromSeconds(1.5);
 
@@ -58,11 +56,15 @@ public sealed partial class VideoWindow
     }
     private double? _dragTime;              // 正在拖的关键帧的新时间
 
-    // Brio 里的改动：读回的姿势、当时播放器写的那一帧、那一帧的时间
+    // Brio 里的改动：读回的姿势（换算成从播放器写的那一帧改起）、播放器写的那一帧、那一帧的时间
     private string? _brioEdited, _brioShown;
     private double _brioTime;
     private DateTime _brioPolledAt;
     private volatile bool _brioPolling;
+    // 基准：这一帧套好后读回的样子（游戏自己会转头，不能直接和片段比，见 PoseDiff）；Since 是停到这一帧的时间
+    private sealed record BrioBase(Clip Clip, int Person, int Actor, double Time, DateTime Since, PoseApplier.PoseReading? Reading = null);
+    private BrioBase? _brioBase;
+    private static readonly TimeSpan BrioSettle = TimeSpan.FromSeconds(0.5);
 
     /// <summary>识别 / 整段重算完记下重算参数，之后改时间轴修正只重算受影响的帧。</summary>
     private void RememberEditContext(string clipPath, string? rawPath, ClipRebuildRequest request, string? rawId = null)
@@ -207,6 +209,7 @@ public sealed partial class VideoWindow
         if (ImGui.SmallButton(Loc.T("还原")))
         {
             _brioEdited = null;
+            _brioBase = null;
             _player.Seek(_player.Time);
         }
         Tip(Loc.T("不要 Brio 里的改动，重新套上片段这一帧"));
@@ -430,20 +433,36 @@ public sealed partial class VideoWindow
         if (_player.Clip is not { RawPath: not null } clip || _player.Playing || _player.AppliedTime is not { } time
             || _brioPolling || _editBusy || _rebuilding || !_main.InGpose) return;
         if (_brioEdited is not null && Math.Abs(_brioTime - time) > 1e-6) _brioEdited = null;   // 换了帧：之前的改动已被冲掉
-        if (DateTime.UtcNow - _brioPolledAt < BrioPollInterval) return;
         if (_editPerson >= clip.People.Length || ActorFor(_editPerson) is not { } actor) return;
+        var person = _editPerson;
+        if (_brioBase is not { } based || based.Clip != clip || based.Person != person || based.Actor != actor || Math.Abs(based.Time - time) > 1e-6)
+        {
+            _brioBase = new BrioBase(clip, person, actor, time, DateTime.UtcNow);
+            return;
+        }
+        // 刚停到这一帧：等它真正写进骨骼，马上读基准，不等下一个轮询间隔
+        if (DateTime.UtcNow - based.Since < BrioSettle
+            || DateTime.UtcNow - _brioPolledAt < (based.Reading is null ? BrioSettle : BrioPollInterval)) return;
         _brioPolledAt = DateTime.UtcNow;
         _brioPolling = true;
-        var shown = clip.People[_editPerson].PoseJson(clip, time);
-        var bones = clip.People[_editPerson].Bones;
+        var shown = clip.People[person].PoseJson(clip, time);
+        var bones = clip.People[person].Bones.Where(PoseDiff.Counts).ToHashSet();
         _ = Task.Run(async () =>
         {
             try
             {
-                var now = await _applier.GetPoseAsync(actor);
-                if (now is null || _player.Clip != clip || _player.Playing || _player.AppliedTime != time) return;
-                if (Differs(shown, now, bones)) (_brioEdited, _brioShown, _brioTime) = (now, shown, time);
-                else if (_brioTime == time) _brioEdited = null;
+                var now = await _applier.ReadAsync(actor, bones);
+                if (now is null || _player.Clip != clip || _player.Playing || _player.AppliedTime != time || !ReferenceEquals(_brioBase, based)) return;
+                if (based.Reading is { } was && now.Stacks != "" && (now.Stacks is null || now.Stacks != was.Stacks)
+                    && PoseDiff.CountEdits(was.Pose, now.Pose, bones) > 0)
+                {
+                    (_brioEdited, _brioShown, _brioTime) = (PoseDiff.Rebase(now.Pose, was.Pose, shown), shown, time);
+                    return;
+                }
+                if (_brioTime == time) _brioEdited = null;
+                // 第一次读到，或 Brio 里没动过（有差也是游戏自己转头）：基准换成现在的
+                if (based.Reading?.Stacks is null || now.Stacks == based.Reading.Stacks)
+                    Interlocked.CompareExchange(ref _brioBase, based with { Reading = now }, based);
             }
             catch
             {
@@ -451,30 +470,6 @@ public sealed partial class VideoWindow
             }
             finally { _brioPolling = false; }
         });
-    }
-
-    /// <summary>片段的骨骼里有没有朝向差 1° 以上的（脸部 j_f_ 不算）。</summary>
-    private static bool Differs(string shown, string now, string[] bones)
-    {
-        var a = Rotations(shown);
-        var b = Rotations(now);
-        var cos = MathF.Cos(EditMinDeg * MathF.PI / 360f);
-        return bones.Any(n => !n.StartsWith("j_f_") && a.TryGetValue(n, out var p) && b.TryGetValue(n, out var q)
-                              && MathF.Abs(Quaternion.Dot(p, q)) < cos);
-    }
-
-    private static Dictionary<string, Quaternion> Rotations(string json)
-    {
-        var map = new Dictionary<string, Quaternion>();
-        using var doc = JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("Bones", out var bones)) return map;
-        foreach (var bone in bones.EnumerateObject())
-        {
-            if (!bone.Value.TryGetProperty("Rotation", out var r) || r.GetString() is not { } text) continue;
-            var v = text.Split(',').Select(x => float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : float.NaN).ToArray();
-            if (v.Length == 4 && !v.Any(float.IsNaN)) map[bone.Name] = Quaternion.Normalize(new Quaternion(v[0], v[1], v[2], v[3]));
-        }
-        return map;
     }
 
     /// <summary>把 Brio 里的改动收成那一帧的关键帧（改动量按原动作算，后端 edits/capture）。</summary>
@@ -493,6 +488,7 @@ public sealed partial class VideoWindow
             if (result.Bones.Count == 0)
             {
                 SetStatus(Loc.T("没有能收进的改动（只改了脸部或辅助骨，或者改动不到 1°）"), Yellow);
+                _brioBase = null;
                 _player.Seek(_player.Time);
                 return;
             }
@@ -621,6 +617,7 @@ public sealed partial class VideoWindow
             clip.Edits = edits;
             _selectedKey = select is { } t ? edits.FirstOrDefault(k => k.Person == _editPerson && Math.Abs(k.Time - t) < 1e-6) : null;
             _brioEdited = null;
+            _brioBase = null;
             _player.Seek(_player.Time);
             SetStatus(done, Green);
         }
