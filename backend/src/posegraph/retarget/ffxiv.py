@@ -756,6 +756,11 @@ def retarget(joint_global_rots: np.ndarray, joint_coords_cam: np.ndarray | None 
 
 def to_brio_pose_json(result: RetargetResult, extra: dict | None = None) -> str:
     """extra：额外写进去的骨骼（如脸部骨骼，见 face_rig），格式同 result.bones。"""
+    return bones_to_brio_pose_json({**result.bones, **(extra or {})})
+
+
+def bones_to_brio_pose_json(bones: dict) -> str:
+    """骨骼名 → (模型空间位置, 四元数 xyzw, 缩放) 写成 Brio 姿势 JSON（只含这些骨骼；表情窗口只写脸部骨骼时用）。"""
     fmt = lambda v: ", ".join(f"{float(x):.7g}" for x in v)
     doc = {
         "FileExtension": ".pose",
@@ -763,8 +768,7 @@ def to_brio_pose_json(result: RetargetResult, extra: dict | None = None) -> str:
         "FileVersion": 3,
         "ModelDifference": {"Position": "0, 0, 0", "Rotation": "0, 0, 0, 1", "Scale": "0, 0, 0"},
         "ModelAbsoluteValues": {"Position": "0, 0, 0", "Rotation": "0, 0, 0, 1", "Scale": "1, 1, 1"},
-        "Bones": {name: {"Position": fmt(p), "Rotation": fmt(q), "Scale": fmt(sc)}
-                  for name, (p, q, sc) in {**result.bones, **(extra or {})}.items()},
+        "Bones": {name: {"Position": fmt(p), "Rotation": fmt(q), "Scale": fmt(sc)} for name, (p, q, sc) in bones.items()},
         "MainHand": {}, "OffHand": {}, "Prop": {}, "Ornament": {},
         "Position": "0, 0, 0", "Rotation": "0, 0, 0, 1", "Scale": "1, 1, 1",
     }

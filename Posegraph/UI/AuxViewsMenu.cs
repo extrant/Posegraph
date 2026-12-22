@@ -139,7 +139,7 @@ public sealed class AuxViewsMenu : IDisposable
 
         ImGui.Separator();
         if (ImGui.MenuItem(Loc.T("从文件添加…"))) AddFromFiles(sha1, status);
-        if (ImGui.MenuItem(Loc.T("粘贴剪切板里的图片"), false, _textures.HasClipboardImage())) Paste(sha1, status);
+        if (ImGui.MenuItem(Loc.T("粘贴剪切板里的图片"), false, ClipboardImage.MayHaveImage(_textures))) Paste(sha1, status);
         var movable = others.Where(p => File.Exists(p) && !string.Equals(p, main, StringComparison.OrdinalIgnoreCase)).ToList();
         if (movable.Count > 0 && ImGui.MenuItem(Loc.F("把选中的另外 {0} 张挂上来（移出图库）", movable.Count)))
             Act(status, () => Loc.F("已挂上 {0} 张辅助视角", _library.AddAux(sha1, movable, move: true).Count));
@@ -166,10 +166,19 @@ public sealed class AuxViewsMenu : IDisposable
         {
             try
             {
-                var png = await ClipboardImage.ReadPngAsync(_textures, _readback);
-                if (png is null)
+                var content = await ClipboardImage.ReadAsync(_textures, _readback);
+                if (content is null)
                 {
                     status(Loc.T("剪切板里没有图片"), Yellow);
+                    return;
+                }
+                if (content.Png is not { } png)
+                {
+                    // 资源管理器里复制的图片文件：和「从文件添加」一样（复制原文件）
+                    var added = _library.AddAux(sha1, content.Files);
+                    status(added.Count == content.Files.Length ? Loc.F("已添加 {0} 张辅助视角", added.Count)
+                                                               : Loc.F("已添加 {0} 张辅助视角（{1} 张和主图或已有的相同，已跳过）", added.Count, content.Files.Length - added.Count),
+                           Green);
                     return;
                 }
                 status(_library.AddAuxPng(sha1, png) is { } path ? Loc.F("已添加辅助视角：{0}", Path.GetFileName(path))

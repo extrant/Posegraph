@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using GameCamera = FFXIVClientStructs.FFXIV.Client.Game.Camera;
 
 namespace Posegraph;
@@ -109,6 +110,10 @@ public static unsafe class GposeCamera
 
     public static float ReadDistance() => Active == null ? 0 : Active->Distance;
 
+    public static float ReadRoll() => Active == null ? 0 : Active->Roll;
+
+    public static float ReadZoom() => Active == null ? 0 : Active->Zoom;
+
     /// <summary>原型：视角直接到位（0x1A4 是游戏平滑中的当前视角，目标 = FoV + Zoom）。</summary>
     public static void SnapZoom(float zoom)
     {
@@ -139,7 +144,7 @@ public static unsafe class GposeCamera
 
     private const int CurrentFovOffset = 0x1A4;   // 游戏平滑中的当前视角（弧度），目标是 FoV + Zoom
     private const float MaxPitchParam = 1.4f;      // |Angle.y| 再大时轴心会偏（相机接近正上 / 正下）
-    private const float MinFov = 0.22f;            // 视角下限约 12.6°
+    public const float MinFov = 0.22f;             // 视角下限约 12.6°
 
     /// <summary>
     /// 把 GPose 相机放到世界里的 position、垂直视角 fovY（弧度），当帧生效（视频逐帧播放用）。
@@ -181,6 +186,28 @@ public static unsafe class GposeCamera
         cam->Roll = Wrap(cam->Roll + Wrap(roll - goalRoll));
         var cos = Vector3.Dot(Vector3.Normalize(now.Forward), Vector3.Normalize(forward));
         return MathF.Acos(Math.Clamp(cos, -1f, 1f)) * 180f / MathF.PI;
+    }
+
+    /// <summary>把视线往 forward / up 拧一步（自动镜头用，大俯角也能收敛，见 ViewSteer）；下一帧生效。返回修正前的误差（度，含歪的角度）。</summary>
+    public static float Steer(Shots.ViewSteer steer, Vector3 forward, Vector3 up, bool settled)
+    {
+        var cam = Active;
+        if (cam == null || Pose() is not { } now) return 180f;
+        var (pan, roll, error) = steer.Step(now.Forward, now.Up, forward, up, cam->Pan, cam->Roll, settled);
+        cam->Pan = pan;
+        cam->Roll = roll;
+        return error;
+    }
+
+    /// <summary>
+    /// from 到 to 之间有没有场景（墙、地面、家具）挡着：游戏自己的碰撞射线。返回离 from 多远挡住；没挡或读不到为 null。角色不算。
+    /// </summary>
+    public static float? Obstacle(Vector3 from, Vector3 to)
+    {
+        var d = to - from;
+        var length = d.Length();
+        if (length < 0.05f) return null;
+        return BGCollisionModule.RaycastMaterialFilter(from, d / length, out var hit, length) ? hit.Distance : null;
     }
 
     /// <summary>相机朝向的世界角（偏航、俯仰、滚转），与 GPose 的 Pan / Roll 同一种分解（相机看 -z，先偏航再俯仰再滚转）。</summary>

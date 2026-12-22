@@ -39,6 +39,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Editor.PoseEditor _poseEditor;
     private readonly LightingOverlay _lightingOverlay;
     private readonly VideoWindow _video;
+    private readonly ExpressionWindow _expression;
     private bool _openedByGpose;
     private bool _shotRequested;
     private readonly IDataManager _data;
@@ -121,6 +122,8 @@ public sealed class Plugin : IDalamudPlugin
         _main.LightingOpen = () => _lightingWindow.IsOpen;
         _composition = new CompositionWindow(_config, pi, framework, clientState, textures, readback, gameGui, () => _main.PhotoSize,
                                              () => _main.PhotoTexture, () => _main.PhotoSkeleton);
+        _composition.ReadShape = _lighting.ReadShapeAsync;
+        _composition.Actor = () => _main.SelectedActor;
         _windows.AddWindow(_composition);
         _main.CompositionPage = _composition;
         EmbeddedPage.AddDockBackButton(_composition, () => _main.ShowPage(MainWindow.Page.Composition));
@@ -128,6 +131,11 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(_video);
         _main.VideoPage = _video;
         EmbeddedPage.AddDockBackButton(_video, () => _main.ShowPage(MainWindow.Page.Video));
+        _expression = new ExpressionWindow(_config, pi, clientState, textures, readback, dragDrop, _main,
+                                           new Faces.ExpressionWriter(framework, clientState, brio, applier, log));
+        _windows.AddWindow(_expression);
+        _main.ExpressionPage = _expression;
+        EmbeddedPage.AddDockBackButton(_expression, () => _main.ShowPage(MainWindow.Page.Expression));
         var idle = new Idle.IdleService(pi, data, framework, sigScanner, log);
         _idleWindow = new IdleWindow(idle, () => _main.CurrentRace, _main.PosesForRacesAsync, () => _main.BackendOnline);
         _windows.AddWindow(_idleWindow);
@@ -153,7 +161,15 @@ public sealed class Plugin : IDalamudPlugin
         pi.UiBuilder.Draw += _lightingOverlay.Draw;
         _main.DumpFaceData = DumpFaceAnimations;
         _main.LibraryDragged = () => _library.DraggedImages;
-        _main.Closed = () => _library.IsOpen = _split.IsOpen = _masks.IsOpen = _lightingWindow.IsOpen = _composition.IsOpen = _video.IsOpen = _idleWindow.IsOpen = false;
+        _expression.DumpFaceData = DumpFaceAnimations;
+        _expression.LibraryDragged = () => _library.DraggedImages;
+        _expression.LibraryChanged = _library.Refresh;
+        _library.OpenExpression = path =>
+        {
+            _main.ShowPage(MainWindow.Page.Expression);
+            _expression.OpenFromLibrary(path);
+        };
+        _main.Closed = () => _library.IsOpen = _split.IsOpen = _masks.IsOpen = _lightingWindow.IsOpen = _composition.IsOpen = _video.IsOpen = _expression.IsOpen = _idleWindow.IsOpen = false;
         // 消息里可能有花括号（后端返回的 JSON），按参数传，不当成日志模板
         _main.Recognition.Log = (message, ex) =>
         {
@@ -347,6 +363,7 @@ public sealed class Plugin : IDalamudPlugin
         _windows.RemoveAllWindows();
         _library.Dispose();
         _video.Dispose();
+        _expression.Dispose();
         _split.Dispose();
         _masks.Dispose();
         _update.Dispose();

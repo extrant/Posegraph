@@ -19,6 +19,9 @@
   POST /videos/{id}/detect?t=秒        找出那一帧里的人
   POST /videos/{id}/jobs               逐帧识别任务（后台）：起止、帧率、选人那一帧、每个人的框 / 种族 / 游戏姿势
   GET  /jobs/{id} | POST /jobs/{id}/cancel | GET /jobs/{id}/result   进度、取消、片段结果（见 video.py）
+  POST /expression/images              表情窗口：请求体为图片，找出里面的脸（不跑 SAM），返回 imageId
+  POST /expression/images/{id}/detect?region=x1,y1,x2,y2   只在框里找脸
+  POST /expression/images/{id}/solve   把某张脸的表情换成角色的脸部骨骼（只含 j_f_ 骨骼的 Brio 姿势）
   GET  /presets                        参数预设
   GET  /races                          支持的种族骨架（retarget/races.py）
   POST /shutdown                       退出服务
@@ -744,6 +747,106 @@ def session_face(sid: str, person: int = 0) -> dict:
     out = result.to_json()
     out["reason"] = tr(out["reason"]) if out["reason"] else ""
     return {"available": True, **out}
+
+
+# ---------------------------------------------------------------- 表情窗口（expression.py）：另一张图只取表情，不跑 SAM
+
+class ExpressionSolveRequest(BaseModel):
+    face: int = 0                    # 第几张脸（detect 返回的顺序）
+    reference: str                   # 角色现在的姿势（Brio pose JSON）：认面部骨架、取头部、保留不换的部分
+    race: str | None = None
+    strength: float = 1.0
+    gains: dict[str, float] = Field(default_factory=dict)   # 分组权重（face_rig.FACE_GROUPS）
+    keep: list[str] = []             # 不换的分组（保留角色现在的样子）
+    mirror: bool = False             # 左右翻转
+    symmetry: bool = True            # 侧脸时按看得见的半张脸补全另一半
+
+
+def _expression_image(iid: str):
+    from . import expression
+
+    image = expression.get_image(iid)
+    if image is None:
+        raise HTTPException(404, tr("图片不在了（后端重启过？请重新载入）"))
+    return image
+
+
+def _expression_faces(iid: str, image, region: list[float] | None) -> dict:
+    """找脸并记进图片缓存。region（工作图像素）：只在用户框出的范围里找，找到的脸排第一个，原来和它重叠的去掉。"""
+    from . import expression, face
+
+    out = {"imageId": iid, "imageSize": list(image.size), "available": face.available(), "reason": "", "faces": []}
+    if not out["available"]:
+        out["reason"] = tr("面捕组件没装（mediapipe 或 face_landmarker 模型）")
+        return out
+    found = expression.find(image, region)
+    if region is None:
+        image.faces = found
+    elif found:
+        new = found[0]
+        nose = new.landmarks[face.NOSE_TIP, :2]
+        image.faces = [new] + [f for f in image.faces
+                               if np.linalg.norm(f.landmarks[face.NOSE_TIP, :2] - nose) > expression.SAME_FACE * max(f.width, new.width)]
+    else:
+        out["reason"] = tr("框里没找到脸：框大一点（包住整个头），或者这张图的画风认不出来，可以改用 GPose 自带的表情")
+    if region is None and not found:
+        out["reason"] = tr("没找到脸：在图上框出脸再试一次")
+    out["faces"] = [dict(f.to_json(image.scale), reason=tr(f.reason) if f.reason else "") for f in image.faces]
+    out["found"] = len(found)
+    return out
+
+
+@app.post("/expression/images")
+async def expression_image(request: Request) -> dict:
+    """请求体是图片：缓存起来（最近 8 张）并找出里面所有的脸。返回 imageId、各张脸的框（原图像素）、置信度、朝向。"""
+    from . import expression
+
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, tr("请求体为空"))
+    rgb = await run_in_threadpool(_decode, data)
+    iid, image = expression.add_image(rgb)
+    return await run_in_threadpool(_expression_faces, iid, image, None)
+
+
+@app.post("/expression/images/{iid}/detect")
+def expression_detect(iid: str, region: str) -> dict:
+    """只在 region（x1,y1,x2,y2，原图像素）里找脸：自动找不到、插画或要换一张脸时用。"""
+    image = _expression_image(iid)
+    try:
+        box = [float(v) * image.scale for v in region.split(",")]
+    except ValueError:
+        box = []
+    if len(box) != 4 or box[2] - box[0] < 4 or box[3] - box[1] < 4:
+        raise HTTPException(400, tr("框不对：要 x1,y1,x2,y2"))
+    return _expression_faces(iid, image, box)
+
+
+@app.post("/expression/images/{iid}/solve")
+def expression_solve(iid: str, req: ExpressionSolveRequest) -> dict:
+    """把第 face 张脸的表情换成角色的脸部骨骼：返回只含脸部骨骼的 Brio 姿势（身体、头、头发都不在里面）。"""
+    from . import expression, face_rig
+
+    image = _expression_image(iid)
+    if not 0 <= req.face < len(image.faces):
+        raise HTTPException(400, tr("没有这张脸（共 {count} 张）", count=len(image.faces)))
+    try:
+        ref = BrioPose.loads(req.reference)
+    except Exception:
+        raise HTTPException(400, tr("角色姿势读不了"))
+    race = _resolve_race(req.race, ref)
+    keep = {g for g in req.keep if g in face_rig.FACE_GROUPS}
+    f = image.faces[req.face]
+    bones, info = expression.solve(f, race["code"], ref, req.strength, req.gains, keep, req.mirror, req.symmetry)
+    from .retarget.ffxiv import bones_to_brio_pose_json
+
+    # applied：换算成功（骨骼可以为空：分项全选「不换」、或和原样没差别时，插件据此把套过的骨骼放回原样）
+    ok = not info.get("reason")
+    return {"applied": ok, "pose": bones_to_brio_pose_json(bones) if ok else None, "bones": sorted(bones),
+            "skeleton": info.get("skeleton"), "channels": {tr(k): v for k, v in info.get("channels", {}).items()},
+            "filled": info.get("filled"), "needsDump": bool(info.get("needsDump")),
+            "reason": tr(info["reason"]) if info.get("reason") else "",
+            "warning": tr(f.reason) if not f.used and f.reason else "", "race": race}
 
 
 def _background(s: Session, size) -> np.ndarray:

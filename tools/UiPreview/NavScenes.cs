@@ -41,6 +41,44 @@ internal static class NavScenes
                 }
                 app.Shot(path, () => Host.DrawWindow(app.Main), [app.Main.WindowName], frames: 6);
             };
+        // 表情窗口（单独画：主窗口导航的外部窗口箭头离线会空引用）。EXPR_IMAGE 为空时是还没有图的样子；
+        // 有图时要带 /expression 接口的后端（端口 EXPR_PORT）。EXPR_GPOSE=1 假装在 GPose 里（套用会因为没有 Brio 失败，看报错的样子）
+        scenes["expression"] = (app, path) =>
+        {
+            if (int.TryParse(Environment.GetEnvironmentVariable("EXPR_PORT"), out var port)) app.Config.BackendPort = port;
+            App.FakeActors = Demo.Actors;
+            app.Gposing = Environment.GetEnvironmentVariable("EXPR_GPOSE") == "1";
+            var w = app.Expression;
+            w.IsOpen = true;
+            w.Position = new Vector2(40, 40);
+            w.Size = new Vector2(float.TryParse(Environment.GetEnvironmentVariable("EXPR_W"), out var ew) ? ew : 460f,
+                                 float.TryParse(Environment.GetEnvironmentVariable("EXPR_H"), out var eh) ? eh : 680f);
+            w.SizeCondition = ImGuiCond.Always;
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var refreshActors = typeof(MainWindow).GetMethod("RefreshActors", flags)!;
+            void Draw()
+            {
+                // 主窗口不画（同插件里主窗口折叠时）：自己查后端状态、刷新角色列表
+                app.Main.PollBackendIfHidden();
+                refreshActors.Invoke(app.Main, null);
+                Host.DrawWindow(w);
+            }
+            for (var i = 0; i < 30; i++)
+            {
+                Host.Current.Frame(Draw);
+                System.Threading.Thread.Sleep(100);
+            }
+            if (Environment.GetEnvironmentVariable("EXPR_IMAGE") is { Length: > 0 } image)
+            {
+                typeof(ExpressionWindow).GetMethod("OpenFile", flags)!.Invoke(w, [image]);
+                for (var i = 0; i < 60; i++)
+                {
+                    Host.Current.Frame(Draw);
+                    System.Threading.Thread.Sleep(100);
+                }
+            }
+            app.Shot(path, Draw, [w.WindowName], frames: 6);
+        };
         scenes["main-popped"] = (app, path) =>
         {
             Prepare(app, MainWindow.Page.Characters);

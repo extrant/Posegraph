@@ -140,6 +140,8 @@ public static class MergeScenes
             app.LightingWindow.IsOpen = true;
             app.LightingWindow.Position = new Vector2(40, 40);
             app.LightingWindow.Size = new Vector2(float.Parse(Environment.GetEnvironmentVariable("LIGHTING_W") ?? "540"), float.Parse(Environment.GetEnvironmentVariable("LIGHTING_H") ?? "1000"));
+            app.Config.LightRigButtons = Environment.GetEnvironmentVariable("LIGHTING_RIG_BUTTONS") == "1";   // 方案显示成按钮
+            app.Config.LightRigCardsCollapsed = Environment.GetEnvironmentVariable("LIGHTING_RIG_COLLAPSED") == "1";   // 卡片收起成一行
             app.LightingWindow.SizeCondition = ImGuiCond.Always;
             // LIGHTING_ALPHA：整个界面的透明度（游戏里窗口半透明时看小图有没有接缝）
             if (Environment.GetEnvironmentVariable("LIGHTING_ALPHA") is { Length: > 0 } alpha)
@@ -757,8 +759,34 @@ public static class MergeScenes
         };
 
         // 构图窗口（不在 GPose：焦距那段显示提示）+ 构图框叠层（在 GPose：竖照片框、三分线、框外压暗）
+        // COMPOSITION_CHECK=auto：自动构图摆好以后的样子（手动部分收着）；
+        // COMPOSITION_CHECK=issues|clean：改成在 GPose 里（假镜头、假角色，见 CompositionCheck），体检有三个问题 / 没有问题；
+        // 叠层上画假骨架和体检的黄圈
         scenes["composition"] = (app, path) =>
         {
+            if (Environment.GetEnvironmentVariable("COMPOSITION_CHECK") is { Length: > 0 } mode)
+            {
+                app.Config.FrameShow = true;
+                app.Config.FrameGuides = 1;
+                app.Gposing = true;
+                var background = CompositionCheck.Setup(app, mode);
+                app.Composition.IsOpen = true;
+                app.Composition.Position = new Vector2(40, 40);
+                App.Set(app.Composition, "_manualOpen", mode != "auto");
+                void DrawWindow() => Host.DrawWindow(app.Composition);
+                Host.Current.Frame(DrawWindow);   // 发出第一次读骨骼（后台），等它回来再截
+                Thread.Sleep(300);
+                app.Shot(path, DrawWindow, [app.Composition.WindowName], frames: 4);
+                app.Shot(path.Replace(".png", "-overlay.png"), () =>
+                {
+                    App.Set(app.Composition, "_checkShown", Environment.TickCount64);   // 标记只在页面最近画过时显示
+                    background();
+                    app.Composition.DrawOverlay();
+                }, [], frames: 2);
+                CompositionCheck.Camera = null;
+                app.Gposing = false;
+                return;
+            }
             app.Gposing = false;
             app.Config.FrameShow = true;
             app.Config.FrameGuides = 1;

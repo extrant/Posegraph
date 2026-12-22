@@ -58,6 +58,10 @@ public sealed record SavedLighting(Lighting.LightRig Rig, Lighting.RigTweaks Twe
 
 public sealed record SavedCorrection(string Preset, Backend.RetargetParams Params, DateTime SavedAt);
 
+/// <summary>图库「表情」分类里一张图存的表情：选的是哪张脸（原图像素 x1,y1,x2,y2）和表情页的设置。不存换算出的骨骼（和角色种族有关，重新找脸只要零点几秒）。</summary>
+public sealed record SavedExpression(float[] Box, float Strength, Dictionary<string, float> Gains, List<string> Keep, bool Mirror, bool Symmetry,
+                                     DateTime SavedAt);
+
 /// <summary>
 /// 图库：自带图库（文档\Posegraph\Images，导入和剪切板的图片复制到这里）+ 用户添加的文件夹来源。
 /// 分类 = 真实子文件夹；标签、收藏存在索引里，经图库重命名 / 移动时跟着走。
@@ -82,6 +86,9 @@ public sealed class ImageLibrary
     public string Root { get; }
     public string CacheDir { get; }
 
+    /// <summary>「表情」分类：表情页存的图（文档\Posegraph\Expressions），和识别姿势的图分开；双击回到表情页。</summary>
+    public string ExpressionRoot { get; }
+
     public ImageLibrary(string configDir)
         : this(configDir, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)) { }
 
@@ -90,7 +97,9 @@ public sealed class ImageLibrary
     {
         Root = System.IO.Path.Combine(docs, "Posegraph", "Images");
         CacheDir = System.IO.Path.Combine(docs, "Posegraph", "Cache");
+        ExpressionRoot = System.IO.Path.Combine(docs, "Posegraph", "Expressions");
         Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(ExpressionRoot);
         _indexPath = System.IO.Path.Combine(configDir, "library.json");
         try
         {
@@ -482,6 +491,37 @@ public sealed class ImageLibrary
         lock (_lock) _lit!.Remove(sha1);
     }
 
+    // ------------------------------------------------------------------ 表情分类
+
+    /// <summary>在「表情」分类里（表情页存的图）。</summary>
+    public bool IsExpression(string path)
+    {
+        var key = Key(path);
+        var root = Key(ExpressionRoot);
+        return key == root || key.StartsWith(root + "\\", StringComparison.Ordinal);
+    }
+
+    private string ExpressionPath(string sha1) => System.IO.Path.Combine(CacheDir, sha1 + ".face.json");
+
+    /// <summary>这张图存的表情（选的脸和设置）；没有返回 null。</summary>
+    public SavedExpression? ReadExpression(string sha1)
+    {
+        try
+        {
+            return File.Exists(ExpressionPath(sha1)) ? JsonSerializer.Deserialize<SavedExpression>(File.ReadAllText(ExpressionPath(sha1)), Json) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public void WriteExpression(string sha1, SavedExpression expression)
+    {
+        Directory.CreateDirectory(CacheDir);
+        File.WriteAllText(ExpressionPath(sha1), JsonSerializer.Serialize(expression, Json));
+    }
+
     // ------------------------------------------------------------------ 辅助视角
 
     // 同一姿势别的角度的图，挂在主图上（按主图内容哈希），存在 Cache\<哈希>.aux\ 里，不在图库网格里显示。
@@ -804,7 +844,7 @@ public sealed class ImageLibrary
     public string? SourceRootOf(string path, IEnumerable<LibrarySource> sources)
     {
         var key = Key(path);
-        return new[] { Root }.Concat(sources.Where(s => s.Enabled).Select(s => s.Path))
+        return new[] { Root, ExpressionRoot }.Concat(sources.Where(s => s.Enabled).Select(s => s.Path))
                              .Where(r => r.Length > 0)
                              .OrderByDescending(r => r.Length)
                              .FirstOrDefault(r => key == Key(r) || key.StartsWith(Key(r) + "\\"));

@@ -167,3 +167,16 @@ public sealed record ModelState(bool Loaded, bool Loading, string? Error, string
 
 public sealed record Health(string Status, string Version, ModelState Model, GpuInfo? Gpu, int Sessions,
                            Dictionary<string, bool>? Detectors = null);   // 人物检测模型是否就绪（photo / anime），旧后端没有
+
+/// <summary>表情窗口找到的一张脸：Box 为原图像素 x1,y1,x2,y2；Used 为 false 时置信度低（Reason 说明），照样能套；Averaged：原图和翻转图都找到、取了平均。</summary>
+public sealed record ExpressionFace(float[] Box, float Confidence, bool Used, string Reason, float YawDeg, float PitchDeg, bool Averaged);
+
+/// <summary>表情窗口上传的图（后端缓存最近 8 张）和里面的脸（按脸从大到小）。Available 为 false 时面捕组件没装；Found：这一次找到几张。</summary>
+public sealed record ExpressionImage(string ImageId, int[] ImageSize, bool Available, string Reason, ExpressionFace[] Faces, int Found = 0);
+
+/// <summary>
+/// 表情换算结果：Pose 为只含脸部骨骼（j_f_）的 Brio 姿势，Bones 为里面的骨骼名；Filled 为补全了哪半边脸（l / r，被拍者自己的左右）；
+/// 没套上时 Reason 说明原因，NeedsDump 为要先导出游戏表情数据；Warning：这张脸置信度低（照样套了）。
+/// </summary>
+public sealed record ExpressionSolve(bool Applied, string? Pose, string[] Bones, string? Skeleton, Dictionary<string, float>? Channels,
+                                     string? Filled, bool NeedsDump, string Reason, string Warning, RaceUsed? Race);

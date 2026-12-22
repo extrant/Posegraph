@@ -265,30 +265,18 @@ public sealed class LightingWindow : Window
     private string _rigSearch = "";
     private string? _tabRig;   // 页签上次跟着跳的方案
 
+    private string _rigCategory = LightRigs.Categories[0];   // 现在看的页签
+
     /// <summary>
-    /// 方案：按「人像 / 电影感 / 情景 / 我的」分页签，每个方案一张卡片（灯照在球上的小图 + 名字），点一下就打上。
-    /// 右上角搜索：有字时不分页签，列出名字或说明里带这几个字的方案。
+    /// 方案：按「人像 / 电影感 / 情景 / 实验 / 我的」分页签，点一下就打上。两种显示（右上角切换，记在配置里）：
+    /// 卡片（灯照在球上的小图 + 名字，可收起成一行左右滑）和按钮（只有名字，换行排开）。
+    /// 页签行右边：上一个 / 下一个（在当前页签或搜索结果里挨个试）、切换显示、搜索框；搜索框有字时列出名字或说明里带这几个字的方案。
     /// </summary>
     private void DrawRigs()
     {
-        // 搜索框和页签在同一行：先画右边的搜索框，再回到行首画页签
-        var searchW = 120 * ImGuiHelpers.GlobalScale;
-        var start = ImGui.GetCursorScreenPos();
-        ImGui.SetCursorScreenPos(new Vector2(ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X - searchW, start.Y));
-        ImGui.SetNextItemWidth(searchW);
-        ImGui.InputTextWithHint("##rigSearch", Loc.T("搜索方案"), ref _rigSearch, 40);
-        Tip(Loc.T("按名字或说明找方案"));
+        var scale = ImGuiHelpers.GlobalScale;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
         var query = _rigSearch.Trim();
-        if (query.Length > 0)
-        {
-            var found = _service.Rigs.Where(r => Loc.T(r.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
-                                                 || r.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                                                 || Loc.T(r.Description).Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (found.Count == 0) ImGui.TextDisabled(Loc.T("没有找到这样的方案"));
-            else DrawRigCards(found);
-            return;
-        }
-        ImGui.SetCursorScreenPos(start);
         // 换了方案（撤销、套图库里的灯、3D 布光里加灯……）时跳到它所在的页签
         string? jump = null;
         if (_service.Active?.Id != _tabRig)
@@ -297,39 +285,187 @@ public sealed class LightingWindow : Window
             if (_service.Active is { } active && active.Id != LightRigs.PhotoRigId && active.Id != LightRigs.ManualRigId)
             {
                 jump = LightRigs.CategoryOf(active);
+                _rigCategory = jump;
                 _scrollToActive = true;
             }
         }
-        if (!ImGui.BeginTabBar("##rigTabs")) return;
-        foreach (var category in LightRigs.Categories)
+        var rigs = query.Length > 0
+            ? _service.Rigs.Where(r => Loc.T(r.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
+                                       || r.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                       || Loc.T(r.Description).Contains(query, StringComparison.OrdinalIgnoreCase)).ToList()
+            : _service.Rigs.Where(r => LightRigs.CategoryOf(r) == _rigCategory).ToList();
+
+        // 页签和右边的按钮放在两列表格里：页签只占左列，挤了自己缩，不会被右边的按钮盖住
+        var searchW = 96 * scale;
+        var iconW = ImGui.GetFrameHeight() + 4 * scale;
+        var rightW = searchW + 3 * iconW + 3 * spacing;
+        using (var table = ImRaii.Table("##rigHeader", 2, ImGuiTableFlags.None))
         {
-            var open = ImGui.BeginTabItem(Loc.T(category) + "##rigTab" + category,
-                                          category == jump ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None);
-            Tip(Loc.T("点一个方案，给主窗口当前的角色打光（灯跟着人和镜头摆）"));
-            if (!open) continue;
-            var rigs = _service.Rigs.Where(r => LightRigs.CategoryOf(r) == category).ToList();
-            if (category == "我的") DrawMyRigs(rigs);
-            else
+            if (table)
             {
-                if (category == "实验")
+                ImGui.TableSetupColumn("##rigTabs", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("##rigTools", ImGuiTableColumnFlags.WidthFixed, rightW);
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                if (ImGui.BeginTabBar("##rigTabs"))
                 {
-                    // 只占一行（放不下就截断，悬停看全文）：自动换行的话行数随窗口竖滚动条出没变化，也会让界面来回跳
-                    var hint = Loc.T("这一页演示「添加灯」菜单里新灯具的用法：套上后点开每盏灯，照着说明里的「试试」改参数，调好了存成自己的方案");
-                    ImGui.TextColored(Grey, UiText.Ellipsize(hint, ImGui.GetContentRegionAvail().X));
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+                    foreach (var category in LightRigs.Categories)
+                    {
+                        var open = ImGui.BeginTabItem(Loc.T(category) + "##rigTab" + category,
+                                                      category == jump ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None);
+                        Tip(Loc.T("点一个方案，给主窗口当前的角色打光（灯跟着人和镜头摆）"));
+                        if (!open) continue;
+                        if (jump is null && _rigCategory != category)
+                        {
+                            _rigCategory = category;
+                            _scrollToActive = true;
+                        }
+                        ImGui.EndTabItem();
+                    }
+                    ImGui.EndTabBar();
                 }
-                DrawRigCards(rigs);
+                ImGui.TableNextColumn();
+                using (ImRaii.Disabled(_busy || rigs.Count == 0))
+                {
+                    if (ImGuiComponents.IconButton("##rigPrev", FontAwesomeIcon.ChevronLeft)) StepRig(rigs, -1);
+                    Tip(Loc.T("上一个方案"));
+                    ImGui.SameLine();
+                    if (ImGuiComponents.IconButton("##rigNext", FontAwesomeIcon.ChevronRight)) StepRig(rigs, 1);
+                    Tip(Loc.T("下一个方案：一个个点过去试，不用找"));
+                }
+                ImGui.SameLine();
+                if (ImGuiComponents.IconButton("##rigView", _config.LightRigButtons ? FontAwesomeIcon.ThLarge : FontAwesomeIcon.ThList))
+                {
+                    _config.LightRigButtons = !_config.LightRigButtons;
+                    _pi.SavePluginConfig(_config);
+                }
+                Tip(_config.LightRigButtons ? Loc.T("改成卡片：每个方案一张小图，看得出灯从哪边照")
+                                            : Loc.T("改成按钮：只列名字，更紧凑"));
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(searchW);
+                ImGui.InputTextWithHint("##rigSearch", Loc.T("搜索方案"), ref _rigSearch, 40);
+                Tip(Loc.T("按名字或说明找方案"));
             }
-            ImGui.EndTabItem();
         }
-        ImGui.EndTabBar();
+
+        if (query.Length > 0)
+        {
+            if (rigs.Count == 0) ImGui.TextDisabled(Loc.T("没有找到这样的方案"));
+            else DrawRigList(rigs);
+            return;
+        }
+        if (_rigCategory == "我的")
+        {
+            DrawMyRigs(rigs);
+            return;
+        }
+        if (_rigCategory == "实验")
+        {
+            // 只占一行（放不下就截断，悬停看全文）：自动换行的话行数随窗口竖滚动条出没变化，也会让界面来回跳
+            var hint = Loc.T("这一页演示「添加灯」菜单里新灯具的用法：套上后点开每盏灯，照着说明里的「试试」改参数，调好了存成自己的方案");
+            ImGui.TextColored(Grey, UiText.Ellipsize(hint, ImGui.GetContentRegionAvail().X));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+        }
+        DrawRigList(rigs);
+    }
+
+    /// <summary>上一个 / 下一个：在 rigs 里接着现在用的那个往前 / 往后（现在用的不在里面时从头 / 从尾开始），首尾相接。</summary>
+    private void StepRig(IReadOnlyList<LightRig> rigs, int step)
+    {
+        if (_busy || rigs.Count == 0) return;
+        var index = -1;
+        for (var i = 0; i < rigs.Count; i++)
+            if (rigs[i].Id == _service.Active?.Id) index = i;
+        var next = index < 0 ? (step > 0 ? 0 : rigs.Count - 1) : ((index + step) % rigs.Count + rigs.Count) % rigs.Count;
+        _scrollToActive = true;
+        Apply(rigs[next]);
+    }
+
+    /// <summary>
+    /// 按钮显示：照样换行排开。卡片显示：展开时换行排开，收起时排成一行左右滑；下面一个「收起 / 展开」切换（记在配置里）。
+    /// </summary>
+    private void DrawRigList(IReadOnlyList<LightRig> rigs)
+    {
+        if (_config.LightRigButtons)
+        {
+            DrawRigButtons(rigs);
+            return;
+        }
+        var collapsed = _config.LightRigCardsCollapsed;
+        if (collapsed) DrawRigStrip(rigs);
+        else DrawRigCards(rigs);
+        // 收起 / 展开：透明的小按钮贴在卡片下面左边，不抢眼
+        var scale = ImGuiHelpers.GlobalScale;
+        using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero))
+        using (ImRaii.PushColor(ImGuiCol.Text, Grey))
+        using (ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(6 * scale, 1 * scale)))
+            if (ImGuiComponents.IconButtonWithText(collapsed ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronUp,
+                                                   collapsed ? Loc.T("展开") + "##rigFold" : Loc.T("收起") + "##rigFold"))
+            {
+                _config.LightRigCardsCollapsed = !collapsed;
+                _scrollToActive = true;
+                _pi.SavePluginConfig(_config);
+            }
+        Tip(collapsed ? Loc.T("展开：所有方案排成几行，一眼看全") : Loc.T("收起：方案排成一行，左右滑动查看，省出地方给下面的灯"));
+    }
+
+    /// <summary>按钮显示：只有名字，等宽、自动换行；正在用的高亮。自己存的方案右键删除。</summary>
+    private void DrawRigButtons(IReadOnlyList<LightRig> rigs)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var style = ImGui.GetStyle();
+        var avail = RigRowWidth();
+        var widest = rigs.Max(r => ImGui.CalcTextSize(Loc.T(r.Name)).X) + style.FramePadding.X * 2 + 6 * scale;
+        var width = Math.Clamp(widest, 72 * scale, Math.Max(72 * scale, avail));
+        var columns = Math.Max(1, (int)((avail + style.ItemSpacing.X) / (width + style.ItemSpacing.X)));
+        width = (avail - (columns - 1) * style.ItemSpacing.X) / columns;
+        for (var i = 0; i < rigs.Count; i++)
+        {
+            var rig = rigs[i];
+            if (i % columns != 0) ImGui.SameLine();
+            var active = _service.Active?.Id == rig.Id;
+            bool clicked;
+            using (ImRaii.PushColor(ImGuiCol.Button, PosegraphTheme.Accent with { W = 0.45f }, active))
+            using (ImRaii.PushColor(ImGuiCol.Border, PosegraphTheme.Accent, active))
+            using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1.5f * scale, active))
+                clicked = ImGui.Button(UiText.Ellipsize(Loc.T(rig.Name), width - style.FramePadding.X * 2) + "##rigb" + rig.Id + "_" + i, new Vector2(width, 0));
+            if (clicked && !_busy) Apply(rig);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(Loc.T(rig.Name) + "\n" + (rig.Custom ? Loc.T("自己存的方案；右键删除") : Loc.T(rig.Description)));
+            RigMenu(rig);
+        }
+    }
+
+    /// <summary>
+    /// 方案一行能用的宽度：按窗口宽度算、总留出竖滚动条的位置，和滚动条现在出没出现无关。
+    /// 不能用「可用宽度 + 有没有滚动条」来凑：ImGui 决定出不出滚动条和 ScrollMaxY 在临界高度上不一致，
+    /// 宽度会每帧在两个值之间跳（名字一帧省略一帧不省略，界面抽搐）。
+    /// </summary>
+    private static float RigRowWidth()
+    {
+        var style = ImGui.GetStyle();
+        return ImGui.GetWindowWidth() - ImGui.GetCursorPosX() - style.WindowPadding.X - style.ScrollbarSize;
+    }
+
+    /// <summary>自己存的方案：右键菜单删除（卡片、按钮共用，紧跟在那一项后面调）。</summary>
+    private void RigMenu(LightRig rig)
+    {
+        if (!rig.Custom) return;
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##rigMenu" + rig.Id);
+        if (!ImGui.BeginPopup("##rigMenu" + rig.Id)) return;
+        if (ImGui.MenuItem(Loc.T("删除这个方案")))
+        {
+            _service.DeleteCustom(rig);
+            _pi.SavePluginConfig(_config);
+        }
+        ImGui.EndPopup();
     }
 
     /// <summary>「我的」页签：自己存的方案，下面把现在的灯存成新方案。</summary>
     private void DrawMyRigs(IReadOnlyList<LightRig> rigs)
     {
         if (rigs.Count == 0) ImGui.TextDisabled(Loc.T("还没有自己存的方案：调好灯以后在下面起个名字存起来"));
-        else DrawRigCards(rigs);
+        else DrawRigList(rigs);
         ImGui.SetNextItemWidth(Math.Min(200 * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X * 0.6f));
         ImGui.InputTextWithHint("##saveName", Loc.T("方案名字"), ref _saveName, 40);
         ImGui.SameLine();
@@ -344,13 +480,34 @@ public sealed class LightingWindow : Window
         Tip(Loc.T("把现在的灯（逐盏改过的都算）存成自己的方案"));
     }
 
-    private bool _scrollToActive;   // 换了方案后把卡片条滚到它那里
-
     /// <summary>
-    /// 方案卡片排成一行，放不下时下面出现横向滚动条（拖滚动条、Shift+滚轮；窗口本身不用上下滚时直接滚轮也行）。
-    /// 每张卡片：小图（灯照在球上，从镜头看）+ 名字；正在用的描边。自己存的方案右键删除。
+    /// 展开时的卡片：排成几行（自动换行，不用横着滑）。
+    /// 卡片最窄 84，按一行放得下的个数平分宽度（宽度见 RigRowWidth，不随滚动条出没变）。自己存的方案右键删除。
     /// </summary>
     private void DrawRigCards(IReadOnlyList<LightRig> rigs)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var style = ImGui.GetStyle();
+        var radius = 23 * scale;
+        var avail = RigRowWidth();
+        var minW = 84 * scale;
+        var columns = Math.Max(1, (int)((avail + style.ItemSpacing.X) / (minW + style.ItemSpacing.X)));
+        var cardW = Math.Max(minW, (avail - (columns - 1) * style.ItemSpacing.X) / columns);
+        var size = new Vector2(cardW, radius * 2 + ImGui.GetTextLineHeight() + 14 * scale);
+        for (var i = 0; i < rigs.Count; i++)
+        {
+            if (i % columns != 0) ImGui.SameLine();
+            DrawRigCard(rigs[i], i, size, radius);
+        }
+    }
+
+    private bool _scrollToActive;   // 换了方案 / 页签 / 收起后，把收起的那一行滚到正在用的方案
+
+    /// <summary>
+    /// 收起时的卡片：排成一行，放不下时下面出现横向滚动条（拖滚动条、Shift+滚轮；窗口本身不用上下滚时直接滚轮也行）。
+    /// 高度固定（总给滚动条留位置）：要是按放不放得下变高变矮，窗口竖滚动条出没会让宽度变、放不放得下跟着变，界面每帧抽一下。
+    /// </summary>
+    private void DrawRigStrip(IReadOnlyList<LightRig> rigs)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var style = ImGui.GetStyle();
@@ -360,55 +517,45 @@ public sealed class LightingWindow : Window
         var contentW = rigs.Count * cardW + (rigs.Count - 1) * style.ItemSpacing.X;
         var overflow = contentW > ImGui.GetContentRegionAvail().X;
         var parentScrolls = ImGui.GetScrollMaxY() > 0;
-        // 高度固定（总给滚动条留位置）：要是按放不放得下变高变矮，窗口的竖滚动条出现 / 消失会让宽度变、放不放得下跟着变，
-        // 高度又跟着变……来回切，整个界面每帧抽一下
         var height = size.Y + style.ScrollbarSize + 2 * scale;
         using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero))
         using (var strip = ImRaii.Child("##rigStrip", new Vector2(0, height), false, ImGuiWindowFlags.HorizontalScrollbar))
         {
-            if (strip)
+            if (!strip) return;
+            // 窗口不用上下滚时，滚轮直接左右滚卡片（要上下滚的窗口里滚轮留给窗口，Shift+滚轮左右滚）
+            var wheel = ImGui.GetIO().MouseWheel;
+            if (overflow && !parentScrolls && wheel != 0 && ImGui.IsWindowHovered())
+                ImGui.SetScrollX(ImGui.GetScrollX() - wheel * (cardW + style.ItemSpacing.X));
+            for (var i = 0; i < rigs.Count; i++)
             {
-                // 窗口不用上下滚时，滚轮直接左右滚卡片（要上下滚的窗口里滚轮留给窗口，Shift+滚轮左右滚）
-                var wheel = ImGui.GetIO().MouseWheel;
-                if (overflow && !parentScrolls && wheel != 0 && ImGui.IsWindowHovered())
-                    ImGui.SetScrollX(ImGui.GetScrollX() - wheel * (cardW + style.ItemSpacing.X));
-                var dl = ImGui.GetWindowDrawList();
-                for (var i = 0; i < rigs.Count; i++)
-                {
-                    var rig = rigs[i];
-                    if (i > 0) ImGui.SameLine();
-                    var pos = ImGui.GetCursorScreenPos();
-                    if (ImGui.InvisibleButton("##rig" + rig.Id + "_" + i, size) && !_busy) Apply(rig);
-                    var hovered = ImGui.IsItemHovered();
-                    if (hovered)
-                        ImGui.SetTooltip(Loc.T(rig.Name) + "\n" + (rig.Custom ? Loc.T("自己存的方案；右键删除") : Loc.T(rig.Description)));
-                    if (rig.Custom && ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##rigMenu" + rig.Id);
-                    var active = _service.Active?.Id == rig.Id;
-                    if (active && _scrollToActive)
-                    {
-                        ImGui.SetScrollHereX(0.5f);
-                        _scrollToActive = false;
-                    }
-                    var rounding = 6 * scale;
-                    dl.AddRectFilled(pos, pos + size, active ? ImGui.GetColorU32(PosegraphTheme.Accent with { W = 0.3f })
-                                                             : ImGui.GetColorU32(hovered ? ImGuiCol.FrameBgHovered : ImGuiCol.FrameBg), rounding);
-                    if (active) dl.AddRect(pos, pos + size, ImGui.GetColorU32(PosegraphTheme.Accent), rounding, ImDrawFlags.None, 1.5f * scale);
-                    LightBall.DrawRig(dl, new Vector2(pos.X + cardW / 2, pos.Y + 5 * scale + radius), radius, rig);
-                    var name = UiText.Ellipsize(Loc.T(rig.Name), cardW - 6 * scale);
-                    var textW = ImGui.CalcTextSize(name).X;
-                    dl.AddText(new Vector2(pos.X + (cardW - textW) / 2, pos.Y + 8 * scale + radius * 2), ImGui.GetColorU32(ImGuiCol.Text), name);
-                    if (rig.Custom && ImGui.BeginPopup("##rigMenu" + rig.Id))
-                    {
-                        if (ImGui.MenuItem(Loc.T("删除这个方案")))
-                        {
-                            _service.DeleteCustom(rig);
-                            _pi.SavePluginConfig(_config);
-                        }
-                        ImGui.EndPopup();
-                    }
-                }
+                if (i > 0) ImGui.SameLine();
+                DrawRigCard(rigs[i], i, size, radius);
+                if (_scrollToActive && _service.Active?.Id == rigs[i].Id) ImGui.SetScrollHereX(0.5f);
             }
         }
+        _scrollToActive = false;
+    }
+
+    /// <summary>一张方案卡片：小图（灯照在球上，从镜头看）+ 名字；正在用的描边。点一下打上，自己存的方案右键删除。</summary>
+    private void DrawRigCard(LightRig rig, int i, Vector2 size, float radius)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var dl = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        if (ImGui.InvisibleButton("##rig" + rig.Id + "_" + i, size) && !_busy) Apply(rig);
+        var hovered = ImGui.IsItemHovered();
+        if (hovered)
+            ImGui.SetTooltip(Loc.T(rig.Name) + "\n" + (rig.Custom ? Loc.T("自己存的方案；右键删除") : Loc.T(rig.Description)));
+        RigMenu(rig);
+        var active = _service.Active?.Id == rig.Id;
+        var rounding = 6 * scale;
+        dl.AddRectFilled(pos, pos + size, active ? ImGui.GetColorU32(PosegraphTheme.Accent with { W = 0.3f })
+                                                 : ImGui.GetColorU32(hovered ? ImGuiCol.FrameBgHovered : ImGuiCol.FrameBg), rounding);
+        if (active) dl.AddRect(pos, pos + size, ImGui.GetColorU32(PosegraphTheme.Accent), rounding, ImDrawFlags.None, 1.5f * scale);
+        LightBall.DrawRig(dl, new Vector2(pos.X + size.X / 2, pos.Y + 5 * scale + radius), radius, rig);
+        var name = UiText.Ellipsize(Loc.T(rig.Name), size.X - 6 * scale);
+        var textW = ImGui.CalcTextSize(name).X;
+        dl.AddText(new Vector2(pos.X + (size.X - textW) / 2, pos.Y + 8 * scale + radius * 2), ImGui.GetColorU32(ImGuiCol.Text), name);
     }
 
     /// <summary>第 g 套的名字：「第 N 套：角色名…」，单独调过的加标记。</summary>

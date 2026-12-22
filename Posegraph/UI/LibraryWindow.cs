@@ -47,6 +47,9 @@ public sealed class LibraryWindow : Window, IDisposable
     /// <summary>右键「转换为 idle…」：打开转换窗口（Plugin 接上）。</summary>
     public Action<string>? ConvertToIdle { get; set; }
 
+    /// <summary>在表情页打开这张图（「表情」分类里的图双击、或右键「用这张图的表情」）。</summary>
+    public Action<string>? OpenExpression { get; set; }
+
     private string _folder;
     private volatile FolderListing? _listing;
     private volatile string[]? _searchResults;
@@ -260,7 +263,7 @@ public sealed class LibraryWindow : Window, IDisposable
         ImGui.SameLine();
         if (IconButton("##importFolder", FontAwesomeIcon.FolderPlus, Loc.F("导入文件夹（按原结构复制其中的图片，最多 {0} 张）", ImageLibrary.MaxImportFiles))) ImportFolderDialog();
         ImGui.SameLine();
-        if (IconButton("##clipboard", FontAwesomeIcon.Paste, Loc.T("粘贴剪切板里的图片"), _textures.HasClipboardImage())) PasteClipboard();
+        if (IconButton("##clipboard", FontAwesomeIcon.Paste, Loc.T("粘贴剪切板里的图片"), ClipboardImage.MayHaveImage(_textures))) PasteClipboard();
         ImGui.SameLine();
         if (IconButton("##newFolder", FontAwesomeIcon.FolderOpen, Loc.T("新建文件夹"))) OpenPopup("newFolder", [], Loc.T("新文件夹"));
         ImGui.SameLine();
@@ -332,6 +335,8 @@ public sealed class LibraryWindow : Window, IDisposable
     private string SourceName(string root)
         => string.Equals(root, _library.Root, StringComparison.OrdinalIgnoreCase)
             ? Loc.T("Posegraph 图库")
+            : string.Equals(root, _library.ExpressionRoot, StringComparison.OrdinalIgnoreCase)
+            ? Loc.T("表情")
             : _config.LibrarySources.FirstOrDefault(s => string.Equals(s.Path, root, StringComparison.OrdinalIgnoreCase))?.Name ?? Path.GetFileName(root);
 
     private void DrawSources()
@@ -341,6 +346,11 @@ public sealed class LibraryWindow : Window, IDisposable
             Navigate(_library.Root);
         MoveDropTarget(_library.Root);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(_library.Root);
+        if (ImGui.Selectable(Loc.T("表情") + "##expressionRoot", string.Equals(CurrentRoot, _library.ExpressionRoot, StringComparison.OrdinalIgnoreCase)))
+            Navigate(_library.ExpressionRoot);
+        MoveDropTarget(_library.ExpressionRoot);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Loc.T("表情页存的图（只取表情用，和识别姿势的图分开）；双击回到表情页，选的脸和设置都在") + "\n" + _library.ExpressionRoot);
 
         LibrarySource? remove = null;
         foreach (var s in _config.LibrarySources)
@@ -452,6 +462,7 @@ public sealed class LibraryWindow : Window, IDisposable
         if (hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             if (isFolder) Navigate(path);
+            else if (_library.IsExpression(path) && OpenExpression is not null) OpenExpression(path);
             else _openInMain(path);
         }
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
@@ -745,12 +756,23 @@ public sealed class LibraryWindow : Window, IDisposable
         var images = items.Where(File.Exists).ToList();
         var single = items.Count == 1 ? items[0] : null;
 
-        if (single is not null && File.Exists(single) && ImGui.MenuItem(Loc.T("打开到主窗口"))) _openInMain(single);
+        // 「表情」分类里的图只给表情页用：不出现识别、辅助视角、存 Brio 姿势、转 idle
+        var expression = images.Any(_library.IsExpression);
+        if (single is not null && File.Exists(single) && expression && OpenExpression is not null)
+        {
+            if (ImGui.MenuItem(Loc.T("打开到表情页"))) OpenExpression(single);
+        }
+        else if (single is not null && File.Exists(single))
+        {
+            if (ImGui.MenuItem(Loc.T("打开到主窗口"))) _openInMain(single);
+            if (OpenExpression is not null && ImGui.MenuItem(Loc.T("用这张图的表情"))) OpenExpression(single);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("在表情页打开：只取这张图里的表情套到角色上，身体姿势不动"));
+        }
         if (single is not null && Directory.Exists(single) && ImGui.MenuItem(Loc.T("打开文件夹"))) Navigate(single);
-        if (images.Count > 0 && ImGui.MenuItem(Loc.F("识别（{0} 张）", images.Count))) Recognize(images);
+        if (!expression && images.Count > 0 && ImGui.MenuItem(Loc.F("识别（{0} 张）", images.Count))) Recognize(images);
         // 辅助视角挂在右键点的那张图上；同时选中的其他图可以移过来
         var main = _contextPath is not null && File.Exists(_contextPath) ? _contextPath : single is not null && File.Exists(single) ? single : null;
-        if (main is not null)
+        if (main is not null && !expression)
         {
             var count = _library.KnownHash(main) is { } mainSha ? _library.AuxCount(mainSha) : 0;
             if (ImGui.BeginMenu(count > 0 ? Loc.F("辅助视角（{0}）", count) : Loc.T("辅助视角")))
@@ -784,9 +806,9 @@ public sealed class LibraryWindow : Window, IDisposable
         }
         if (single is not null && ImGui.MenuItem(Loc.T("在资源管理器中显示"))) ShowInExplorer(single, true);
         ImGui.Separator();
-        if (images.Count > 0 && ImGui.MenuItem(Loc.F("存到 Brio 姿势库（{0} 张）", images.Count))) SaveToBrio(images);
+        if (!expression && images.Count > 0 && ImGui.MenuItem(Loc.F("存到 Brio 姿势库（{0} 张）", images.Count))) SaveToBrio(images);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("按每张图保存的修正和当前种族算好姿势，存进 Brio 的姿势库（Brio 资料库里直接能用）"));
-        if (single is not null && File.Exists(single) && ConvertToIdle is not null)
+        if (!expression && single is not null && File.Exists(single) && ConvertToIdle is not null)
         {
             if (ImGui.MenuItem(Loc.T("转换为 idle…"))) ConvertToIdle(single);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(Loc.T("把这张图的姿势做成站着、坐着或打盹时循环播放的待机动作，存成 Penumbra 模组"));
@@ -1018,10 +1040,15 @@ public sealed class LibraryWindow : Window, IDisposable
         {
             try
             {
-                var png = await ClipboardImage.ReadPngAsync(_textures, _readback);
-                if (png is null)
+                var content = await ClipboardImage.ReadAsync(_textures, _readback);
+                if (content is null)
                 {
                     SetStatus(Loc.T("剪切板里没有图片"), Yellow);
+                    return;
+                }
+                if (content.Png is not { } png)
+                {
+                    Import(content.Files);   // 资源管理器里复制的图片文件：和导入一样（保留原文件、查重、可多张）
                     return;
                 }
                 var path = _library.SaveClipboard(png, folder, root, out var duplicate);

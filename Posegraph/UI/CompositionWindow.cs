@@ -22,7 +22,7 @@ namespace Posegraph.UI;
 /// 开了「兼容模式」时改为藏起游戏界面和插件窗口，拷屏幕上的最终画面（见 ScreenCapture），截完恢复。
 /// 构图框和复刻镜头的约定一致：比游戏画面窄的照片上下对齐，更宽的左右对齐（见后端 camera.game_fov_y）。
 /// </summary>
-public sealed class CompositionWindow : Window, IEmbeddable
+public sealed partial class CompositionWindow : Window, IEmbeddable
 {
     private static readonly Vector4 Green = PosegraphTheme.Green;
     private static readonly Vector4 Yellow = PosegraphTheme.Yellow;
@@ -91,7 +91,9 @@ public sealed class CompositionWindow : Window, IEmbeddable
     public void DrawBody()
     {
         var changed = false;
-        Section(Loc.T("构图框"), first: true);
+        Section(Loc.T("自动构图"), first: true);
+        DrawAutoCompose();
+        Section(Loc.T("构图框"));
         var show = _config.FrameShow;
         if (ImGui.Checkbox(Loc.T("显示构图框"), ref show))
         {
@@ -166,6 +168,17 @@ public sealed class CompositionWindow : Window, IEmbeddable
         Section(Loc.T("截图"));
         DrawShot();
         if (_status.Length > 0) UiText.Fit(_status, _statusColor, 400 * ImGuiHelpers.GlobalScale);   // 长的截成省略号，悬停看全文，别把窗口撑宽
+        // 手动选机位和体检默认收起：自动构图已经替用户选好，想自己定景别、角度的人再展开
+        ImGui.Spacing();
+        ImGui.SetNextItemOpen(_manualOpen);
+        _manualOpen = ImGui.CollapsingHeader(Loc.T("手动选机位"));
+        if (_manualOpen)
+        {
+            DrawManualShot();
+            Section(Loc.T("构图体检"));
+            DrawShotCheck();
+        }
+        else StopShotCheck();
         if (changed) _pi.SavePluginConfig(_config);
     }
 
@@ -461,12 +474,18 @@ public sealed class CompositionWindow : Window, IEmbeddable
     }
 
 
-    /// <summary>每帧画构图框（背景层，在所有窗口下面、游戏画面上面；截图时不会被截进去）。</summary>
+    /// <summary>每帧画构图框和体检标记（背景层，在所有窗口下面、游戏画面上面；截图时不会被截进去）。</summary>
     public void DrawOverlay()
     {
         if (!_clientState.IsGPosing || HideUi) return;
         DrawPhotoOverlay();
-        if (!_config.FrameShow) return;
+        if (_config.FrameShow) DrawFrameOverlay();
+        DrawCheckMarks();
+    }
+
+    /// <summary>构图框：框外压暗、框线、参考线。</summary>
+    private void DrawFrameOverlay()
+    {
         var vp = ImGui.GetMainViewport();
         var (min, size) = FrameRect(vp.Size);
         min += vp.Pos;

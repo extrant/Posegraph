@@ -133,6 +133,15 @@ public class Configuration : IPluginConfiguration
     public Dictionary<string, float> VideoFaceGains { get; set; } = new();   // 分项权重：eyes / brows / mouth / jaw / gaze
     public int VideoRecordFps { get; set; } = 30;   // 录成视频的帧率，0 = 跟片段一样
 
+    /// <summary>表情页：另一张图只取表情。强度、分项权重（eyes / brows / mouth / jaw / gaze）、不换的分组（保持角色原样）、
+    /// 左右翻转、侧脸时补全另一半脸、上次打开图片的文件夹。都是新加的字段，旧配置读进来就是这些默认值。</summary>
+    public float ExpressionStrength { get; set; } = 1f;
+    public Dictionary<string, float> ExpressionGains { get; set; } = new();
+    public List<string> ExpressionKeep { get; set; } = [];
+    public bool ExpressionMirror { get; set; }
+    public bool ExpressionSymmetry { get; set; } = true;
+    public string LastExpressionDir { get; set; } = "";
+
     /// <summary>视频播放：循环、控制镜头、走动模式（固定机位，角色在场景里走；关掉是跟拍）。</summary>
     public bool VideoLoop { get; set; } = true;
     public bool VideoDriveCamera { get; set; } = true;
@@ -154,6 +163,36 @@ public class Configuration : IPluginConfiguration
 
     /// <summary>灯光照谁：single（主窗口选的角色）/ group（勾选的人一套灯罩住）/ each（每人一套）/ auto（近的合一套、远的各一套）。</summary>
     public string LightPeople { get; set; } = "single";
+
+    /// <summary>自动镜头（构图页）：景别 ecu / close / mcu / medium / cowboy / full / wide。以下都是新字段，旧配置用默认值。</summary>
+    public string AutoShotSize { get; set; } = "mcu";
+
+    /// <summary>自动镜头：角度 front / slight / threequarter / side / back。</summary>
+    public string AutoShotAngle { get; set; } = "threequarter";
+
+    /// <summary>自动镜头：高低 top / high / slighthigh / eye / slightlow / low。</summary>
+    public string AutoShotHeight { get; set; } = "eye";
+
+    /// <summary>自动镜头：镜头在角色哪一边（1 / -1）；0 跟着镜头现在在的那一边。</summary>
+    public int AutoShotSide { get; set; }
+
+    /// <summary>自动镜头：等效焦距（mm）；0 按景别自动，-1 不改现在的焦距。</summary>
+    public float AutoShotFocal { get; set; }
+
+    /// <summary>自动镜头：荷兰角（度）。</summary>
+    public float AutoShotDutch { get; set; }
+
+    /// <summary>自动镜头：视线留空（侧着拍时把人放在一边，视线前面留出空间；不勾放在正中）。字段名沿用旧的「三分构图」，旧存档照常读。</summary>
+    public bool AutoShotThirds { get; set; } = true;
+
+    /// <summary>构图页的构图体检：实时检查切关节、头顶留白、视线朝向等，列出问题并在游戏画面上标出。新字段，旧配置默认开。</summary>
+    public bool ShotCheckShow { get; set; } = true;
+
+    /// <summary>灯光方案的显示：false 卡片（球上的小图），true 按钮（只列名字）；两种都自动换行。新字段，旧配置默认卡片。</summary>
+    public bool LightRigButtons { get; set; }
+
+    /// <summary>灯光方案卡片收起成一行（左右滑）；false 展开成几行。新字段，旧配置默认展开。</summary>
+    public bool LightRigCardsCollapsed { get; set; }
 
     /// <summary>灯光：3D 布光窗口（贴在灯光窗口右边）展开着。</summary>
     public bool LightSceneOpen { get; set; } = true;

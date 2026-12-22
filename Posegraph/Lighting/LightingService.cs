@@ -583,7 +583,12 @@ public sealed partial class LightingService : IDisposable
     }
 
     /// <summary>读到的一个人：打光对象、对象序号、模型位置朝向（盯挪动用）、身体骨架（3D 视图里画人）。</summary>
-    private sealed record Person(Subject Subject, int Index, Vector3 Position, Quaternion Rotation, List<(Vector3 A, Vector3 B)> Body);
+    private sealed record Person(Subject Subject, int Index, Vector3 Position, Quaternion Rotation, List<(Vector3 A, Vector3 B)> Body,
+                                 Dictionary<string, Vector3> World);
+
+    /// <summary>角色的脸、身体朝向和所有骨骼的世界坐标（自动镜头用）；读不到（不在 GPose、Brio 没响应）为 null。</summary>
+    public async Task<PersonShape?> ReadShapeAsync(int? actor)
+        => await ReadPersonAsync(actor) is { } person ? new PersonShape(person.Subject, person.Rotation, person.World) : null;
 
     /// <summary>读要照的人：主窗口选的角色在前；不是「单人」时再加上勾选的其他角色（同一个角色只算一次）。主角读不到时返回空。</summary>
     private async Task<List<Person>> ReadPeopleAsync(int? primary)
@@ -655,7 +660,7 @@ public sealed partial class LightingService : IDisposable
             Pelvis = bones.TryGetValue("j_kosi", out var pelvis) ? World(pelvis) : null,
             Feet = feet,
         };
-        return new Person(subject, id.Index, position, rotation, body);
+        return new Person(subject, id.Index, position, rotation, body, bones.ToDictionary(b => b.Key, b => World(b.Value)));
     }
 
     private static readonly string[] FeetBones = ["j_asi_d_l", "j_asi_d_r", "j_asi_e_l", "j_asi_e_r"];

@@ -405,19 +405,26 @@ def to_model(sk: FaceSkeleton, t: np.ndarray, q: np.ndarray, s: np.ndarray, head
     return out
 
 
-def measure(landmarks, rotation=None) -> dict:
+def measure(landmarks, rotation=None, fill: str | None = None, mirror: bool = False) -> dict:
     """照片关键点 → 测量值（含对齐后的全部关键点 _aligned，跟随骨骼用）；没有关键点时为空。
-    有脸部朝向（rotation）时用不依赖深度的二维对齐，否则按三维关键点对齐。"""
+    有脸部朝向（rotation）时用不依赖深度的二维对齐，否则按三维关键点对齐。
+    fill：'l' / 'r' 时这半边脸看不清，按另一半镜像补上（face_geom.fill_half）；mirror：表情左右翻转（face_geom.mirror_expression）。"""
     if landmarks is None or len(landmarks) < 468:
         return {}
     if rotation is not None and len(rotation):
         aligned = face_geom.align_2d(np.asarray(landmarks), np.asarray(rotation))
     else:
         aligned = face_geom.align(np.asarray(landmarks))
+    if fill in ("l", "r"):
+        aligned = face_geom.fill_half(aligned, fill)
+    if mirror:
+        aligned = face_geom.mirror_expression(aligned)
     out = face_geom.measure(aligned)
     out["_aligned"] = aligned
     if rotation is not None and len(rotation):
-        out["_rotation"] = np.asarray(rotation, dtype=np.float64)
+        flip = np.diag([-1.0, 1.0, 1.0])
+        rot = np.asarray(rotation, dtype=np.float64)
+        out["_rotation"] = flip @ rot @ flip if mirror else rot
     return out
 
 
@@ -431,3 +438,80 @@ def face_bones(race: str, reference, head, landmarks, strength: float = 1.0, ble
     m = measure(landmarks, rotation)
     t, q, s = solve(sk, m, strength, blendshapes, gains)
     return to_model(sk, t, q, s, head), sk.name, summary(m, blendshapes) if m else {}
+
+
+# ---------------------------------------------------------------- 只换表情（表情窗口）：按角色当前的脸，替换其中几块
+
+# 每根脸部骨骼归哪一块（界面上的分组，同 FACE_GROUPS）。j_f_face（整张脸的根）、j_f_noanim_*（捏脸用，游戏动画从不动它）不归任何一块，从不改
+BONE_GROUPS = (("gaze", re.compile(r"^j_f_eye_[lr]$")),
+               ("eyes", re.compile(r"^j_f_(mab|eyeprm|eyeprmroll|irisprm|eyepuru)")),
+               ("brows", re.compile(r"^j_f_(mayu|mmayu|miken|dmiken)")),
+               ("jaw", re.compile(r"^j_f_(ago|dago|hagukidn|bero)")),
+               ("mouth", re.compile(r"^j_f_(uslip|dslip|ulip|umlip|dlip|dmlip|dmemoto|hoho|shoho|dhoho|hana|uhana|hagukiup)")))
+SAME_POS_M, SAME_ROT_RAD = 1e-5, 1e-4   # 和角色现在的差这么小的骨骼不写
+
+
+def bone_group(bone: str) -> str | None:
+    for group, pattern in BONE_GROUPS:
+        if pattern.search(bone):
+            return group
+    return None
+
+
+def current_locals(sk: FaceSkeleton, reference) -> tuple[np.ndarray, np.ndarray]:
+    """角色现在这张脸（Brio 姿势，模型空间）换成这套面部骨架的局部姿势（位移、四元数 xyzw）：
+    按 j_kao 把每根骨骼换到面部骨架空间（to_model 的逆），再按父子关系求局部。姿势里没有的骨骼跟着父骨骼、用参考姿势的局部。"""
+    k = sk.index["j_kao"]
+    head = reference.get("j_kao")
+    hp, hq = np.asarray(head.position, dtype=np.float64), R.from_quat(head.rotation)
+    hs = float(np.asarray(head.scale).reshape(-1)[0]) or 1.0
+    pos_ref, rot_ref = sk.fk(sk.ref_t, sk.ref_q)
+    n = len(sk.bones)
+    pos, rots = np.zeros((n, 3)), [None] * n
+    for i, b in enumerate(sk.bones):
+        p = sk.parents[i]
+        tr = reference.get(b) if i != k else None
+        if tr is not None:
+            rots[i] = rot_ref[k] * hq.inv() * R.from_quat(tr.rotation)
+            pos[i] = pos_ref[k] + rot_ref[k].apply(hq.inv().apply(np.asarray(tr.position) - hp) / hs)
+        elif p < 0 or i == k:
+            pos[i], rots[i] = pos_ref[i], rot_ref[i]
+        else:
+            rots[i] = rots[p] * R.from_quat(sk.ref_q[i])
+            pos[i] = pos[p] + rots[p].apply(sk.ref_t[i])
+    t, q = np.zeros((n, 3)), np.zeros((n, 4))
+    for i, p in enumerate(sk.parents):
+        if p < 0:
+            t[i], q[i] = pos[i], rots[i].as_quat()
+        else:
+            t[i], q[i] = rots[p].inv().apply(pos[i] - pos[p]), (rots[p].inv() * rots[i]).as_quat()
+    return t, q
+
+
+def replace(sk: FaceSkeleton, measures: dict, reference, strength: float = 1.0, blendshapes: dict | None = None,
+            gains: dict | None = None, keep: set[str] | frozenset = frozenset()) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """整体替换角色的表情：keep 之外的分组换成照片表情（以中性脸为底，同 solve），keep 里的分组保持角色现在的样子。
+    返回要写进 Brio 姿势的骨骼（模型空间，缩放用角色现在的值）：只有 j_f_ 骨骼，不含头 j_kao、j_ago、捏脸骨骼，
+    也不含和现在一样的骨骼（被换掉的父骨骼带动的子骨骼照样写）。"""
+    head = reference.get("j_kao")
+    head_t = (head.position, head.rotation, head.scale)
+    t_new, q_new, s = solve(sk, measures, strength, blendshapes, gains)
+    t_cur, q_cur = current_locals(sk, reference)
+    t, q = t_cur.copy(), q_cur.copy()
+    replaced = set()
+    for i, b in enumerate(sk.bones):
+        group = bone_group(b)
+        if group is not None and group not in keep:
+            t[i], q[i] = t_new[i], q_new[i]
+            replaced.add(b)
+    new, cur = to_model(sk, t, q, s, head_t), to_model(sk, t_cur, q_cur, s, head_t)
+    out = {}
+    for b, (p, rot, _) in new.items():
+        tr = reference.get(b)
+        if tr is None or not b.startswith("j_f_") or b.startswith("j_f_noanim"):
+            continue
+        cp, cq, _ = cur[b]
+        moved = (np.linalg.norm(p - cp) > SAME_POS_M or (R.from_quat(rot) * R.from_quat(cq).inv()).magnitude() > SAME_ROT_RAD)
+        if b in replaced or moved:
+            out[b] = (p, rot, np.asarray(tr.scale, dtype=np.float64))
+    return out

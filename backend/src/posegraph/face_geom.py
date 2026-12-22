@@ -172,6 +172,50 @@ def measure(aligned: np.ndarray) -> dict[str, float]:
     return out
 
 
+IRIS_L, IRIS_R = range(473, 478), range(468, 473)   # 瞳孔中心 + 四个边缘点（左右两组顺序一致）
+
+
+@lru_cache(maxsize=1)
+def mirror_index() -> np.ndarray:
+    """左右对称的关键点编号：mirror_index()[i] = 标准脸里 i 的镜像点（x 取反后最近的点；中线上的点对自己）。478 个（含瞳孔）。"""
+    v = canonical().verts
+    flipped = v * [-1.0, 1.0, 1.0]
+    d = np.linalg.norm(v[None, :, :] - flipped[:, None, :], axis=2)
+    out = np.concatenate([np.argmin(d, axis=1), np.zeros(10, dtype=int)])
+    out[list(IRIS_L)] = list(IRIS_R)
+    out[list(IRIS_R)] = list(IRIS_L)
+    return out
+
+
+def fill_half(aligned: np.ndarray, side: str) -> np.ndarray:
+    """半张脸补全：side（'l' / 'r'，被拍者自己的左 / 右）那半边看不清（侧脸远侧、被挡），按看得见那半边的位移镜像过去。
+    aligned 是对齐到标准脸空间的关键点（align / align_2d 的结果）；按相对典型中性脸的位移镜像，不受中性脸本身左右略不对称影响。"""
+    out = np.asarray(aligned, dtype=np.float64).copy()
+    n = neutral()
+    k = min(len(out), len(n))
+    mirror = mirror_index()[:k]
+    disp = out[:k] - n[:k]
+    sign = 1.0 if side == "l" else -1.0
+    hidden = np.where(n[:k, 0] * sign > 0.05)[0]
+    src = mirror[hidden]
+    out[hidden] = n[hidden] + disp[src] * [-1.0, 1.0, 1.0]
+    return out
+
+
+def mirror_expression(aligned: np.ndarray) -> np.ndarray:
+    """左右翻转表情：每个点换成对称点相对典型中性脸的位移（x 取反），所以翻转后的测量值正好是原来的左右对调
+    （直接翻关键点会把中性脸自身的左右差带进去）。瞳孔点没有中性位置，直接按 x = 0 镜像。"""
+    p = np.asarray(aligned, dtype=np.float64)
+    out = p.copy()
+    n = neutral()
+    k = min(len(p), len(n))
+    mirror = mirror_index()
+    out[:k] = n[:k] + (p[mirror[:k]] - n[mirror[:k]]) * [-1.0, 1.0, 1.0]
+    if len(p) > k:
+        out[k:] = p[mirror[k:len(p)]] * [-1.0, 1.0, 1.0]
+    return out
+
+
 def eye_distance() -> float:
     """典型中性脸两眼中心的距离（厘米），换算到游戏脸的尺寸用。"""
     v0 = neutral()

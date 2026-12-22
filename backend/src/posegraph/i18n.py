@@ -35,6 +35,15 @@ EN = {
     # 面捕（face.py）
     "面捕组件没装（mediapipe 或 face_landmarker 模型）": "Face capture is not installed (mediapipe or the face_landmarker model)",
     "还没有游戏表情数据：在游戏里输入 /posegraph facedump 导出一次": "No game expression data yet: type /posegraph facedump in game once to export it",
+    # 表情窗口（expression.py）
+    "图片不在了（后端重启过？请重新载入）": "The image is gone (did the backend restart? Load it again)",
+    "框里没找到脸：框大一点（包住整个头），或者这张图的画风认不出来，可以改用 GPose 自带的表情":
+        "No face found in the box: draw a larger box around the whole head, or this art style can't be recognized - use a built-in GPose expression instead",
+    "没找到脸：在图上框出脸再试一次": "No face found: draw a box around the face on the image and try again",
+    "框不对：要 x1,y1,x2,y2": "Invalid box: expected x1,y1,x2,y2",
+    "没有这张脸（共 {count} 张）": "No such face ({count} found)",
+    "角色姿势读不了": "Cannot read the character's pose",
+    "读不到角色现在的头部姿势（Brio 姿势里没有 j_kao）": "Cannot read the character's current head pose (j_kao is missing from the Brio pose)",
     "视频里没找到能用的脸（太小、侧脸或被挡住），表情没套": "No usable face found in the video (too small, turned away or covered); no expression applied",
     "录制参数不对": "Invalid recording parameters",
     "识别原始数据读不了（文件损坏或版本不对）": "Cannot read the recognition data (damaged file or wrong version)",

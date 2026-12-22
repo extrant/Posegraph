@@ -162,6 +162,9 @@ public sealed class App
         Main.CompositionPage = Composition;
         Video = new VideoWindow(Config, pi, framework, textures, readback, gameGui, Main, brio, new PoseApplier(framework, clientState, targets, brio));
         Main.VideoPage = Video;
+        Expression = new ExpressionWindow(Config, pi, clientState, textures, readback, dragDrop, Main,
+                                          new Posegraph.Faces.ExpressionWriter(framework, clientState, brio, new PoseApplier(framework, clientState, targets, brio), log));
+        Main.ExpressionPage = Expression;
         // 和插件一样接上姿势编辑器（没在编辑）：3D 页顶部有「在游戏里编辑」「教程」
         Main.PoseEditor = new MainWindow.PoseEditorHooks(_ => Task.FromResult<string?>(null), () => { }, () => { }, () => false, () => { },
                                                          () => null, () => { }, () => { }, () => (0, 0));
@@ -169,6 +172,7 @@ public sealed class App
 
     public CompositionWindow Composition { get; }
     public VideoWindow Video { get; }
+    public ExpressionWindow Expression { get; }
 
     public Posegraph.Lighting.LightingService Lighting { get; }
     public LightingWindow LightingWindow { get; }

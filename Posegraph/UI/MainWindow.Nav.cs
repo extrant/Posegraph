@@ -18,7 +18,7 @@ namespace Posegraph.UI;
 /// </summary>
 public sealed partial class MainWindow
 {
-    public enum Page { Recognize, Characters, Composition, Video, Settings }
+    public enum Page { Recognize, Characters, Composition, Video, Expression, Settings }
 
     private Page _page = Page.Recognize;
 
@@ -28,6 +28,7 @@ public sealed partial class MainWindow
     public IEmbeddable? CharactersPage { get; set; }
     public IEmbeddable? CompositionPage { get; set; }
     public IEmbeddable? VideoPage { get; set; }
+    public IEmbeddable? ExpressionPage { get; set; }
     public Func<bool>? LightingOpen { get; set; }
     public Func<bool>? LibraryOpen { get; set; }
 
@@ -52,6 +53,7 @@ public sealed partial class MainWindow
         Page.Characters => CharactersPage,
         Page.Composition => CompositionPage,
         Page.Video => VideoPage,
+        Page.Expression => ExpressionPage,
         _ => null,
     };
 
@@ -81,6 +83,7 @@ public sealed partial class MainWindow
                 break;
             case Page.Composition: DrawEmbeddedPage(CompositionPage, Loc.T("构图与截图")); break;
             case Page.Video: DrawEmbeddedPage(VideoPage, Loc.T("视频")); break;
+            case Page.Expression: DrawEmbeddedPage(ExpressionPage, Loc.T("表情")); break;
         }
     }
 
@@ -93,6 +96,7 @@ public sealed partial class MainWindow
         (Page.Characters, FontAwesomeIcon.Users, "角色", "Characters"),
         (Page.Composition, FontAwesomeIcon.CropAlt, "构图", "Composition"),
         (Page.Video, FontAwesomeIcon.Film, "视频", "Video"),
+        (Page.Expression, FontAwesomeIcon.Smile, "表情", "Expression"),
     ];
 
     private static string Nav(string zh, string en) => Loc.Lang == "en" ? en : zh;
@@ -117,6 +121,7 @@ public sealed partial class MainWindow
                             Page.Recognize => Loc.T("识别照片、调姿势、套用到角色"),
                             Page.Characters => Loc.T("角色列表：多个角色各绑一张图（拆分），或者一张图里的多个人分给各个角色（合并）"),
                             Page.Composition => Loc.T("构图框、等效焦距、一键截图"),
+                            Page.Expression => Loc.T("从另一张图只取表情，换掉角色现在的表情，身体姿势不动"),
                             _ => Loc.T("逐帧识别视频里的动作和镜头，在游戏里播放"),
                         }))
                 ShowPage(page);

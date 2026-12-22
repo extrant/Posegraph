@@ -47,6 +47,9 @@ public enum LightEffect
 /// <summary>一套布光方案。</summary>
 public sealed record LightRig(string Id, string Name, string Description, LightSpec[] Lights, bool Custom = false);
 
+/// <summary>角色的脸（Subject）、身体朝向和骨骼的世界坐标（Brio 骨骼名）。</summary>
+public sealed record PersonShape(Subject Subject, Quaternion Rotation, IReadOnlyDictionary<string, Vector3> Bones);
+
 /// <summary>
 /// 被照的人：脸的位置（世界）、脸朝向、头顶方向，以及体型比例（人族中原 = 1）。Pelvis / Feet：腰和脚（世界），算打光范围用。
 /// Center / Reach / DistanceScale：打光范围（见 LightFraming、LightRigs.Framed）——灯围着 Center 摆、对准 Center，
@@ -58,6 +61,12 @@ public readonly record struct Subject(Vector3 Face, Vector3 Forward, Vector3 Up,
     public Vector3? Pelvis { get; init; }
     public Vector3? Feet { get; init; }
     public float? Side { get; init; }
+
+    /// <summary>头的大小（人族中原 = 1）；0 = 没量，按体型算（见 HeadScale）。各种族头差不多大，拉拉菲尔的体型只有一半、头却不小，所以分开量。</summary>
+    public float Head { get; init; }
+
+    /// <summary>头的大小：量过用量的，没量过按体型。</summary>
+    public float HeadScale => Head > 0 ? Head : Scale;
 
     /// <summary>往 target 靠近 k（0~1）：位置线性、方向归一化插值（跟随角色时平滑过渡用）。</summary>
     public Subject Toward(Subject target, float k)
