@@ -173,6 +173,8 @@ def _model_info() -> dict:
     info = {"loaded": _estimator.loaded or parallel["loaded"], "loading": _model_state["loading"], "error": _model_state["error"],
             "device": getattr(_estimator, "active_device", None), "precision": getattr(_estimator, "active_precision", None),
             "deviceReason": _reason(getattr(_estimator, "device_reason", ("",))),
+            # 显存不够放下整个模型时：常驻显卡的骨干块数（共 32，其余分块搬）；null = 整个都在
+            "residentBlocks": getattr(_estimator, "resident_blocks", None), "depthOnGpu": getattr(_estimator, "depth_on_gpu", True),
             "config": {"device": getattr(_estimator, "device", None), "releaseAfter": _release_after,
                        "mhrOnCpu": getattr(_estimator, "mhr_on_cpu", None), "fast": getattr(_estimator, "fast", None),
                        "backboneScale": getattr(_estimator, "backbone_scale", None),
@@ -368,7 +370,9 @@ def _estimate_with_depth(rgb: np.ndarray, bboxes: np.ndarray, person_masks: np.n
     size = (max(1, round(W * sc)), max(1, round(H * sc)))
     small = cv2.resize(rgb, size, interpolation=cv2.INTER_AREA) if sc < 1 else rgb
     try:
-        photo = depth.estimate(small, _estimator.active_device or "cpu", None if known_focal is None else known_focal * sc)
+        # 显存紧张时深度模型放 CPU（每张多约 1 秒），显存留给骨干
+        device = (_estimator.active_device or "cpu") if getattr(_estimator, "depth_on_gpu", True) else "cpu"
+        photo = depth.estimate(small, device, None if known_focal is None else known_focal * sc)
     except Exception as ex:   # noqa: BLE001 —— 深度只是辅助：深度模型出问题时照常识别，不让整张图失败
         _log(tr("深度图出错，这次不用深度：{error}", error=f"{type(ex).__name__}: {ex}"))
         return _estimator.estimate(rgb, bboxes, person_masks, focal=known_focal)
@@ -532,7 +536,11 @@ def _estimate(data: bytes, hold: bool = False, parallel: bool = False, boxes: st
             # 用照片深度、快速识别时也只走串行：共享模型两样都不带，结果会和单张不同（识别缓存不分是哪种算的），
             # 而且逐张更快（RTX 4070、游戏开着，8 张图：逐张 6.0 秒，2 路 9.7 秒）
             same = not (_use_depth and depth.available()) and not getattr(_estimator, "fast", False)
-            shared = bboxes is None and known_focal is None and (_parallel.wanted(parallel and same) or not _parallel.close_if_idle())
+            wanted = _parallel.wanted(parallel and same)
+            # 共享模型不能分块搬：显存不够整个放时它只能用 CPU，不如逐张用显卡。已经在并行了就不再看（显存是它自己占的）
+            if wanted and not _parallel.started and getattr(_estimator, "will_stream", lambda: False)():
+                wanted = False
+            shared = bboxes is None and known_focal is None and (wanted or not _parallel.close_if_idle())
             if shared:
                 _estimator.unload()
                 _held = _held or hold

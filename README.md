@@ -69,8 +69,8 @@ Posegraph plugin (in game, ImGui)  ── HTTP (127.0.0.1) ──►  Posegraph 
 - FINAL FANTASY XIV with Dalamud (API 15) and **Brio** installed and enabled
 - Windows 10/11 64-bit
 - For GPU inference: an NVIDIA GPU or a ROCm-capable AMD GPU (RX 9000, RX 7900 / 7800 / 7700 and others; the installer detects
-  your GPU and picks the right build), with about **3 GB free VRAM** (about 2 GB used while recognizing).
-  Without it, Posegraph runs on the CPU: about 10–20 s per image and about 4 GB RAM.
+  your GPU and picks the right build), with about **1.7 GB free VRAM** on NVIDIA (below 3 GB the model runs on the GPU in parts, slightly slower; version 0.10.0 and earlier need about 3 GB) or 3 GB on AMD.
+  Without it, Posegraph runs on the CPU: about 3–20 s per image depending on the CPU, and about 4 GB RAM.
 - About 10 GB of disk space for the backend (about 16 GB while installing)
 
 ## Installation
@@ -167,7 +167,7 @@ click it for details and to start / stop the backend.
 | Setting | Default | Notes |
 |---|---|---|
 | Language | Auto | Chinese if the game client is Chinese, otherwise the Dalamud UI language decides; English if neither is Chinese |
-| Device | Auto | GPU when ~3 GB VRAM is free, otherwise CPU. *GPU* forces the GPU, *CPU* never touches VRAM |
+| Device | Auto | GPU when enough VRAM is free (about 1.7 GB on NVIDIA, 3 GB on AMD), otherwise CPU. *GPU* forces the GPU, *CPU* never touches VRAM |
 | Batch recognition concurrency (experimental) | 1 | Batch recognition only; 2–8 share one model and run together. Effective next batch; 1 = one at a time |
 | Unload model | Right after recognition | Frees VRAM/RAM for the game; the next recognition reloads the model (~5–10 s) |
 | Keep MHR on the CPU | On | Saves ~750 MB VRAM in GPU mode, ~0.5 s slower |
@@ -199,7 +199,7 @@ merged into the second, and the IVCS item in the status dot's panel turns yellow
 - Several people in one image (merge mode) needs each person painted first (or an auto draft); when people are tightly packed or overlap, who is in front can come out wrong and needs fixing by hand.
 - Video: fingers come straight from the recognition model and are often wrong for small or blurry hands - fix them with timeline corrections; for videos with cuts, select one continuous shot; motion and expressions get worse when the person is small in the frame.
 - Facial expressions: sticking out the tongue isn't possible; a one-eyed wink and a squinting smile are sometimes confused; faces in illustrations are rarely found.
-- The CPU mode speed depends heavily on the CPU (measured ~10 s per image on a 20-thread laptop CPU).
+- The CPU mode speed depends heavily on the CPU (~10 s per image on a 20-thread laptop CPU with an older version; ~3 s on CPUs with AVX512_BF16, such as Ryzen 7000 and later).
 
 ## Building from source
 

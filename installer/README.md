@@ -19,7 +19,7 @@ Posegraph 的后端统一用这个脚本安装：从官方源（或国内镜像�
       | NVIDIA · CUDA 12.8 | GTX 16 / RTX 20 系及更新的显卡，驱动 570 以上 |
       | NVIDIA · CUDA 12.6 | GTX 900 / 10 系等老显卡（CUDA 12.8 版不再支持），或驱动在 528~570 之间 |
       | AMD · ROCm | RX 9000 系、RX 7900 / 7800 / 7700、Radeon PRO W7000 / W9700、Ryzen AI Max（8060S / 8050S），需要 AMD 新驱动（带 ROCm 的 Adrenalin） |
-      | CPU | 没有独立显卡、显存不到 3GB、显卡太老或驱动太旧；每张约 10~20 秒，一样能用 |
+      | CPU | 没有独立显卡、显存不到 3GB、显卡太老或驱动太旧；每张约 3~20 秒（看 CPU），一样能用 |
    3. **网络方式**：
       1. **直接下载**：官方地址。海外网络，或者已经开了全局代理 / 系统代理时选这个。
       2. **中国网络**：Python 包走清华 / 阿里 / 华为等镜像，PyTorch 走阿里云镜像，GitHub 走公共加速站（多为 Cloudflare 中转）；
@@ -105,7 +105,7 @@ backend, including a previously downloaded one-click package.
       - **NVIDIA · CUDA 12.6**: older cards such as GTX 900 / 10 series (dropped by the CUDA 12.8 build), or driver 528–570;
       - **AMD · ROCm**: RX 9000, RX 7900 / 7800 / 7700, Radeon PRO W7000 / W9700, Ryzen AI Max (8060S / 8050S), with a recent
         AMD driver that includes ROCm;
-      - **CPU**: no dedicated GPU, under 3 GB VRAM, or a card / driver that's too old; about 10–20 s per image.
+      - **CPU**: no dedicated GPU, under 3 GB VRAM, or a card / driver that's too old; about 3–20 s per image depending on the CPU.
    3. **Network**: 1 = direct (official sources); 2 = China network (mainland mirrors and public GitHub accelerators, fastest
       picked automatically; ROCm packages only come from AMD); 3 = your own proxy, `host:port` such as `127.0.0.1:7897`.
 4. Wait for it to finish (about 3–6 GB for a new install, CPU is smallest; updates only download what's missing or changed).

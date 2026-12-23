@@ -35,11 +35,12 @@ class Settings:
 
     # 推理设备：auto（按可用显存选 GPU/CPU）/ cuda / cpu
     device: str = field(default_factory=lambda: _env("DEVICE", "auto"))
-    # 骨干网络精度：auto（GPU bf16、CPU fp32）/ bf16（上游默认）/ fp16 / fp32
+    # 骨干网络精度：auto（GPU bf16；CPU 有 bf16 指令用 bf16，没有用 fp32）/ bf16（上游默认）/ fp16 / fp32
     precision: str = field(default_factory=lambda: _env("PRECISION", "auto"))
     # GPU 模式下把 MHR（约 660MB）留在 CPU
     mhr_on_cpu: bool = field(default_factory=lambda: _env("MHR_ON_CPU", "1") == "1")
-    # auto 模式下选 GPU 所需的最低可用显存（MB）：MHR 放 CPU 时模型峰值约 2GB，另加 CUDA 上下文与余量
+    # 整个模型放进显卡所需的可用显存（MB）：峰值约 2GB，加深度模型、CUDA 上下文与余量。
+    # NVIDIA 上不到这么多、但有 lean.STREAM_FREE_MB（1700）时骨干分块搬，再少才用 CPU
     min_free_vram_mb: int = field(default_factory=lambda: int(_env("MIN_FREE_VRAM_MB", "3000")))
     # 识别完成后多少秒释放模型：0 立即释放，-1 常驻
     release_after: float = field(default_factory=lambda: float(_env("RELEASE_AFTER", "0")))

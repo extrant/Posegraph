@@ -92,6 +92,10 @@ class ParallelBatch:
         return pool is not None and any(s["loaded"] for s in pool.states)
 
     @property
+    def started(self) -> bool:
+        return self._pool is not None
+
+    @property
     def active(self) -> int:
         return self._active
 

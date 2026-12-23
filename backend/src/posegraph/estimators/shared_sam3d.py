@@ -210,6 +210,7 @@ class SharedSam3dBodyEstimator(Sam3dBodyEstimator):
     """One weight owner; each calling thread owns a shell, preprocessing and stream."""
 
     name = "sam3d_body_shared_experiment"
+    can_stream = False   # 几路同时用一份权重：搬骨干的槽会互相盖掉，CPU 的展开写法也没有验证过
 
     def __init__(self, *args, cuda_streams: bool = True, **kwargs):
         super().__init__(*args, **kwargs)

@@ -137,6 +137,7 @@ EN = {
     "PyTorch 未包含 GPU 支持": "PyTorch built without GPU support",
     "当前 PyTorch 环境不支持此显卡": "GPU not supported by this PyTorch build",
     "可用显存 {free} MB，低于 {need} MB": "{free} MB VRAM free, below {need} MB",
+    "可用显存 {free} MB，模型分块搬进显卡": "{free} MB VRAM free, moving the model to the GPU in parts",
     "可用显存 {free} MB": "{free} MB VRAM free",
     # 错误
     "device 只能是 auto / cuda / cpu": "device must be auto / cuda / cpu",

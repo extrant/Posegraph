@@ -6,6 +6,7 @@
 - 显存优化：身体头/手部头共用一份 MHR；GPU 模式下 MHR 留在 CPU（约省 660MB）
 - 骨干网络精度控制：上游配置默认 bf16（TRAIN.USE_FP16 + FP16_TYPE=bfloat16），可切 fp16 / fp32
 - 快速模式（fast）：移植自 Fast SAM 3D Body 的提速，见 sam3d_fast.py；同时删掉 MHR 的修正形变权重，MHR 只剩约 29MB，直接放显卡
+- 低配（lean.py）：省内存的加载；显存不够时骨干分块搬进显卡；CPU 按支持的指令选最快的算法
 - 把输出整理成 HumanEstimate
 """
 
@@ -22,6 +23,7 @@ from typing import Literal
 import numpy as np
 
 from ..i18n import tr
+from . import lean
 from .base import EstimateResult, HumanEstimate, PoseEstimator
 
 FACES_FILE = "mhr_faces.npy"   # 网格三角形，第一次加载模型时存到权重的 assets 目录
@@ -42,16 +44,19 @@ def _quiet():
 
 
 @contextmanager
-def _jit_load_via_python_io(map_location: str | None = None, reuse: bool = False):
+def _jit_load_via_python_io(map_location: str | None = None, reuse: bool = False, preloaded=None):
     """Windows 上 torch.jit.load 走 C fopen，打不开含中文的路径；改为先用 Python 读成字节流。
     map_location 非空时强制加载到该设备（先在 CPU 上组装模型，避免加载峰值占显存）；
-    reuse：同一文件只加载一次（身体头/手部头各加载一份相同的 MHR，约 660MB，共用时没必要读两遍）。"""
+    reuse：同一文件只加载一次（身体头/手部头各加载一份相同的 MHR，约 660MB，共用时没必要读两遍）；
+    preloaded：已经读好的模型（lean.load_mhr），给了就不读文件。"""
     import torch
 
     original = torch.jit.load
     cache: dict[Path, object] = {}
 
     def patched(f, *args, **kwargs):
+        if preloaded is not None:
+            return preloaded
         key = Path(f) if isinstance(f, (str, Path)) else None
         if reuse and key in cache:
             return cache[key]
@@ -115,12 +120,14 @@ def _cpu_mhr(scripted):
 
 class Sam3dBodyEstimator(PoseEstimator):
     """device：auto 时按可用显存决定（低于 min_free_vram_mb 用 CPU），每次加载时重新判断；
-    precision：auto 时 GPU 用 bf16（上游默认；不支持硬件 bf16 的 ROCm 卡用 fp16）、CPU 用 fp32；
+    precision：auto 时 GPU 用 bf16（上游默认；不支持硬件 bf16 的 ROCm 卡用 fp16）、CPU 有 bf16 指令用 bf16、没有用 fp32；
+    min_free_vram_mb：整个模型放进显卡所需的可用显存。不到它但够 lean.STREAM_FREE_MB 时骨干分块搬（只在 NVIDIA 上，can_stream）；
     mhr_on_cpu：GPU 模式下把 MHR 留在 CPU（快速模式下 MHR 只有约 29MB，忽略此项、放显卡）；
     fast：快速模式（sam3d_fast），加载时决定，改了要重新加载；
     backbone_scale：骨干输入缩放（低配模式 0.75），见 sam3d_fast._scaled_backbone。"""
 
     name = "sam3d_body"
+    can_stream = True   # 分块搬骨干时同时只能识别一张；批量并行（shared_sam3d）几路共用一份模型，不能用
 
     def __init__(self, repo_dir: Path, checkpoint_dir: Path, device: Device = "auto", precision: Precision = "auto",
                  share_mhr: bool = True, mhr_on_cpu: bool = True, min_free_vram_mb: int = 3000, fast: bool = False,
@@ -138,6 +145,8 @@ class Sam3dBodyEstimator(PoseEstimator):
         self.active_device: str | None = None
         self.active_precision: str | None = None
         self.active_fast: bool | None = None
+        self.resident_blocks: int | None = None   # 骨干分块搬时常驻显卡的块数；None = 整个都在
+        self.depth_on_gpu = True                  # 显存紧张时深度模型放 CPU
         self.device_reason: tuple = ("",)   # (中文模板, 参数)，返回给界面时按语言翻译（i18n.tr）
         self._estimator = None
 
@@ -169,14 +178,38 @@ class Sam3dBodyEstimator(PoseEstimator):
         if has_cuda and not has_hip and vendor != "nvidia":
             self.device_reason = ("未检测到 NVIDIA 显卡",)
             return "cpu"
-        if gpu["freeMB"] < self.min_free_vram_mb:
-            self.device_reason = ("可用显存 {free} MB，低于 {need} MB", {"free": gpu["freeMB"], "need": self.min_free_vram_mb})
+        stream = self.can_stream and not has_hip   # ROCm 上没测过分块，照旧要放得下整个模型
+        need = min(self.min_free_vram_mb, lean.STREAM_FREE_MB) if stream else self.min_free_vram_mb
+        if gpu["freeMB"] < need:
+            self.device_reason = ("可用显存 {free} MB，低于 {need} MB", {"free": gpu["freeMB"], "need": need})
             return "cpu"
         if not torch.cuda.is_available():
             self.device_reason = ("当前 PyTorch 环境不支持此显卡",)
             return "cpu"
         self.device_reason = ("可用显存 {free} MB", {"free": gpu["freeMB"]})
+        if gpu["freeMB"] < self.min_free_vram_mb:
+            self.device_reason = ("可用显存 {free} MB，模型分块搬进显卡", {"free": gpu["freeMB"]})
         return "cuda"
+
+    def will_stream(self) -> bool:
+        """现在识别的话，骨干是不是要分块搬（显存不够整个放）。已经加载时看实际用的。"""
+        if self.loaded:
+            return self.resident_blocks is not None
+        try:
+            return self._plan_vram(self._pick_device())[0] is not None
+        except RuntimeError:   # 手动选了 GPU 但用不了：交给加载时报错
+            return False
+
+    def _plan_vram(self, device: str) -> tuple[int | None, bool]:
+        """(常驻显卡的骨干块数，None = 整个放进去；深度模型能不能放显卡)。手动选 GPU 时也按可用显存安排，不去挤游戏。"""
+        import torch
+        from ..gpu import query_gpu
+
+        if device != "cuda" or not self.can_stream or getattr(torch.version, "hip", None):
+            return None, True
+        gpu = query_gpu(max_age=2)
+        resident, depth = lean.plan_vram(gpu["freeMB"] if gpu else None, self.min_free_vram_mb)
+        return None if resident >= 32 else resident, depth
 
     def load(self) -> None:
         if self._estimator is not None:
@@ -205,18 +238,21 @@ class Sam3dBodyEstimator(PoseEstimator):
         if self.precision != "auto":
             precision = self.precision
         elif device != "cuda":
-            precision = "fp32"
+            precision = lean.cpu_precision()
         elif getattr(torch.version, "hip", None) and not torch.cuda.is_bf16_supported():
             precision = "fp16"   # RDNA 2 等无硬件 bf16 的 ROCm 显卡改用 fp16
         else:
             precision = "bf16"
+        resident, depth_on_gpu = self._plan_vram(device)
         try:
-            model, cfg = self._build(ckpt, mhr, device, precision)
+            model, cfg = self._build(ckpt, mhr, device, precision, resident)
         except torch.OutOfMemoryError:
-            # 与游戏共用显卡时偶发瞬时显存不足（报错时实际仍有大量空闲），清理后重试一次
+            # 与游戏共用显卡时偶发瞬时显存不足（报错时实际仍有大量空闲），清理后按最新的可用显存再安排一次
             torch.cuda.empty_cache()
             time.sleep(2)
-            model, cfg = self._build(ckpt, mhr, device, precision)
+            resident, depth_on_gpu = self._plan_vram(device)
+            model, cfg = self._build(ckpt, mhr, device, precision, resident)
+        self.resident_blocks, self.depth_on_gpu = resident, depth_on_gpu
         with _quiet():
             self._estimator = SAM3DBodyEstimator(sam_3d_body_model=model, model_cfg=cfg)
         self.active_device, self.active_precision, self.active_fast = device, precision, self.fast
@@ -233,9 +269,9 @@ class Sam3dBodyEstimator(PoseEstimator):
         path = self.checkpoint_dir / "assets" / FACES_FILE
         return np.load(path) if path.exists() else None
 
-    def _build(self, ckpt: Path, mhr: Path, device: str, precision: str):
+    def _build(self, ckpt: Path, mhr: Path, device: str, precision: str, resident: int | None = None):
         """同上游 build_models.load_sam_3d_body，区别：在 CPU 上组装好（共用 / 外置 MHR、设精度）再整体搬到目标设备，
-        重复的那份 MHR 不会先进显存。"""
+        重复的那份 MHR 不会先进显存；骨干不先建一份随机初始化的（lean.py）。resident：见 _plan_vram。"""
         import torch
         from sam_3d_body.models.meta_arch import SAM3DBody
         from sam_3d_body.utils.checkpoint import load_state_dict
@@ -245,7 +281,8 @@ class Sam3dBodyEstimator(PoseEstimator):
         if not cfg_path.exists():
             cfg_path = ckpt.parent.parent / "model_config.yaml"
         # 上游加载时会打印上百行 missing keys（MHR 部分本就由 TorchScript 单独加载，属正常），静默掉
-        with _jit_load_via_python_io("cpu", reuse=self.share_mhr), _quiet():
+        light_mhr = lean.load_mhr(mhr) if self.fast and self.share_mhr else None
+        with _jit_load_via_python_io("cpu", reuse=self.share_mhr, preloaded=light_mhr), _quiet(), lean.build_backbone_on_meta():
             cfg = get_config(str(cfg_path))
             cfg.defrost()
             cfg.MODEL.MHR_HEAD.MHR_MODEL_PATH = str(mhr)
@@ -258,15 +295,21 @@ class Sam3dBodyEstimator(PoseEstimator):
                 # 权重文件不完整（下载中途断了、老版本安装脚本留下大小对内容却是空的文件）时 torch 报 mmap / 不是 zip 格式
                 raise RuntimeError(tr("权重文件不完整或损坏：{path}。再运行一次安装脚本 Install-Posegraph.bat、选这个后端文件夹，会核对并重新下载（{error}）",
                                       path=ckpt, error=ex)) from ex
-            load_state_dict(model, state.get("state_dict", state), strict=False)
-            del state
+            try:
+                rest = lean.assign_backbone(model, state.get("state_dict", state))
+            except RuntimeError as ex:
+                raise RuntimeError(tr("权重文件不完整或损坏：{path}。再运行一次安装脚本 Install-Posegraph.bat、选这个后端文件夹，会核对并重新下载（{error}）",
+                                      path=ckpt, error=ex)) from ex
+            load_state_dict(model, rest, strict=False)
+            del state, rest
 
         # 上游配置构造时已把骨干转成 bf16；forward 按 backbone_dtype 转换输入、再把骨干输出转回 fp32，其余头部始终 fp32
         if precision == "fp16":
             model._set_fp16(model.backbone, torch.float16)
             model.backbone_dtype = torch.float16
         elif precision == "fp32":
-            model.backbone.float()
+            if device != "cpu" or not self.can_stream:   # 串行的 CPU 模式权重留在 bf16，算的时候才展开（下面 speed_up_cpu）
+                model.backbone.float()
             model.backbone_dtype = torch.float32
         if self.share_mhr:
             # 身体头和手部头各自从同一文件加载了一份冻结的 MHR（约 660MB），只用于无状态前向，共用一份即可
@@ -280,20 +323,26 @@ class Sam3dBodyEstimator(PoseEstimator):
             body = _cpu_mhr(model.head_pose.mhr)
             model.head_pose.mhr = body
             model.head_pose_hand.mhr = body if self.share_mhr else _cpu_mhr(model.head_pose_hand.mhr)
+        placed = lean.stream_backbone(model, resident) if resident is not None else None
         model = model.to(device).eval()
+        if placed is not None:
+            placed()
         if self.fast or self.backbone_scale != 1.0:
             import dataclasses
             from . import sam3d_fast
 
             base = sam3d_fast.FastOptions() if self.fast else sam3d_fast.ORIGINAL
             sam3d_fast.apply(model, dataclasses.replace(base, backbone_scale=self.backbone_scale))
+        if device == "cpu" and precision == "fp32" and self.can_stream:   # 放最后：sam3d_fast.apply 会把注意力换回上游的写法
+            lean.speed_up_cpu(model)
         return model, cfg
 
     def unload(self) -> None:
         import gc
 
         self._estimator = None
-        self.active_device = self.active_precision = self.active_fast = None
+        self.active_device = self.active_precision = self.active_fast = self.resident_blocks = None
+        self.depth_on_gpu = True
         from .. import depth
         depth.unload()   # 深度模型跟着一起释放
         gc.collect()

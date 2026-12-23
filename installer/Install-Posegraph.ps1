@@ -197,7 +197,7 @@ function Get-Recommendation($gpus) {
     if ($nv) {
         $cc = Get-NvCc $nv
         $drv = 0.0; [void][double]::TryParse(($nv.NvDriver -replace '[^\d\.]', ''), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$drv)
-        if ($nv.VramMB -and $nv.VramMB -lt 3000) { return @("cpu", (L "$($nv.Name) 显存 $($nv.VramMB) MB，不够识别模型用（约 3GB），用 CPU" "$($nv.Name) has $($nv.VramMB) MB VRAM, not enough for the model (about 3 GB); use the CPU")) }
+        if ($nv.VramMB -and $nv.VramMB -lt 3000) { return @("cpu", (L "$($nv.Name) 显存 $($nv.VramMB) MB，开着游戏时剩下的不够识别模型用，用 CPU" "$($nv.Name) has $($nv.VramMB) MB VRAM, too little is left for the model while the game runs; use the CPU")) }
         if ($cc -lt 5.0) { return @("cpu", (L "$($nv.Name) 太老，新版 PyTorch 已经不支持，用 CPU" "$($nv.Name) is too old for current PyTorch; use the CPU")) }
         if ($drv -and $drv -lt 528) { return @("cpu", (L "NVIDIA 驱动 $($nv.NvDriver) 太旧：更新驱动后再运行一次可以用显卡，现在先用 CPU" "NVIDIA driver $($nv.NvDriver) is too old: update it and run again to use the GPU; CPU for now")) }
         if ($cc -lt 7.5) { return @("cu126", (L "$($nv.Name)（算力 $cc）：CUDA 12.8 版 PyTorch 已经不支持 GTX 10 系及更老的卡，用 CUDA 12.6 版" "$($nv.Name) (compute $cc): the CUDA 12.8 PyTorch dropped GTX 10 series and older; use CUDA 12.6")) }
@@ -230,7 +230,7 @@ if (-not $Flavor) {
         @("cu128", (L "NVIDIA 显卡（RTX 20 系及更新，CUDA 12.8，约 2.7 GB）" "NVIDIA (RTX 20 series and newer, CUDA 12.8, about 2.7 GB)")),
         @("cu126", (L "NVIDIA 老显卡（GTX 10 / 16 系等，CUDA 12.6，约 2.5 GB）" "Older NVIDIA (GTX 10 / 16 series, CUDA 12.6, about 2.5 GB)")),
         @("rocm", (L "AMD 显卡（RX 9000、RX 7900 / 7800 / 7700，ROCm 7.2.1 + Python 3.12，约 2.2 GB）" "AMD (RX 9000, RX 7900 / 7800 / 7700, ROCm 7.2.1 + Python 3.12, about 2.2 GB)")),
-        @("cpu", (L "不用显卡（CPU，每张约 10~20 秒，下载最少）" "No GPU (CPU, about 10-20 s per image, smallest download)"))
+        @("cpu", (L "不用显卡（CPU，每张约 3~20 秒，下载最少）" "No GPU (CPU, about 3-20 s per image, smallest download)"))
     )
     $default = if ($current -and $current -eq $rec) { $current } else { $rec }
     for ($i = 0; $i -lt $options.Count; $i++) {

@@ -10,8 +10,17 @@ namespace Posegraph.Backend;
 /// </summary>
 public sealed class SystemProbe
 {
-    /// <summary>GPU 模式所需可用显存：模型峰值约 2GB（MHR 放 CPU）+ 运行时上下文与余量。低于它时"自动"档改用 CPU。</summary>
+    /// <summary>整个模型放进显卡所需可用显存：峰值约 2GB + 深度模型、运行时上下文与余量。启动后端时传给它。</summary>
     public const int RequiredVramMB = 3000;
+
+    /// <summary>NVIDIA 上显存不够整个放时，后端把模型分块搬进显卡，可用显存到这么多就行（后端 estimators/lean.py 的 STREAM_FREE_MB）。
+    /// 再低"自动"档才改用 CPU。</summary>
+    public const int StreamVramMB = 1700;
+
+    /// <summary>这块显卡用 GPU 识别至少要的可用显存；旧后端不会分块搬，AMD 上没有验证过，都要放得下整个模型。</summary>
+    public int NeedVramMB(bool oldBackend) =>
+        !oldBackend && GpuName is { } name && (name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || name.Contains("GeForce", StringComparison.OrdinalIgnoreCase))
+            ? StreamVramMB : RequiredVramMB;
 
     /// <summary>加载权重时的内存峰值约 4GB。</summary>
     public const int RequiredRamMB = 4096;

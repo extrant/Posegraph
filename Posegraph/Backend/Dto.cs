@@ -165,8 +165,10 @@ public sealed record CameraResult(float PositionErrorCm, float ForwardErrorDeg, 
 
 public sealed record GpuInfo(string Name, int FreeMB, int TotalMB, int UsedMB);
 
-/// <summary>Device / Precision 为当前加载的实际值，DeviceReason 为"自动"档的选择原因。</summary>
-public sealed record ModelState(bool Loaded, bool Loading, string? Error, string? Device, string? Precision, string? DeviceReason);
+/// <summary>Device / Precision 为当前加载的实际值，DeviceReason 为"自动"档的选择原因。
+/// ResidentBlocks：显存不够放下整个模型、正在分块搬时，常驻显卡的块数；null = 整个都在（旧后端也没有这一项）。</summary>
+public sealed record ModelState(bool Loaded, bool Loading, string? Error, string? Device, string? Precision, string? DeviceReason,
+                                int? ResidentBlocks = null);
 
 public sealed record Health(string Status, string Version, ModelState Model, GpuInfo? Gpu, int Sessions,
                            Dictionary<string, bool>? Detectors = null);   // 人物检测模型是否就绪（photo / anime），旧后端没有

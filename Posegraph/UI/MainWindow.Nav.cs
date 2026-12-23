@@ -217,7 +217,7 @@ public sealed partial class MainWindow
             if (h.Model.Loading) return (Yellow, Loc.T("加载中"));
         }
         else return _process.IsRunning ? (Yellow, Loc.T("启动中")) : (Grey, Loc.T("后端离线"));
-        var vramOk = ModelReady || _probe.VramFreeMB is null || _probe.VramFreeMB >= SystemProbe.RequiredVramMB || _config.BackendDevice == "cpu";
+        var vramOk = ModelReady || _probe.VramFreeMB is null || _probe.VramFreeMB >= _probe.NeedVramMB(_backendOutdated) || _config.BackendDevice == "cpu";
         if (!vramOk) return (Yellow, Loc.T("显存紧张"));
         if (_backendOutdated) return (Yellow, Loc.T("可更新"));
         if (!_clientState.IsGPosing) return (Grey, Loc.T("未进 GPose"));
@@ -296,14 +296,16 @@ public sealed partial class MainWindow
         var (icon, color, tip) = BackendState();
         rows.Add((icon, color, tip));
 
-        var vramOk = ModelReady || _probe.VramFreeMB >= SystemProbe.RequiredVramMB || _config.BackendDevice == "cpu";
+        var needVram = _probe.NeedVramMB(_backendOutdated);
+        var vramOk = ModelReady || _probe.VramFreeMB >= needVram || _config.BackendDevice == "cpu";
         var vramText = _probe.VramFreeMB is { } free
             ? Loc.F("{0}\n显存可用 {1:0.0} / {2:0.0} GB", _probe.GpuName, free / 1024f, _probe.VramTotalMB / 1024f)
             : _probe.GpuError ?? Loc.T("读取中…");
         vramText += ModelReady ? Loc.F("\n模型已加载（{0}）", DeviceLabel(_health?.Model.Device))
+                                 + (_health?.Model.ResidentBlocks is not null ? Loc.T("\n显存不够放下整个模型，正在分块使用显卡：结果几乎一样，稍慢一点") : "")
             : _config.BackendDevice == "cpu" ? Loc.T("\n识别设备：CPU（不占显存）")
-            : Loc.F("\nGPU 识别约需 {0:0.0} GB", SystemProbe.RequiredVramMB / 1024f) + (vramOk ? ""
-                : _config.BackendDevice == "auto" ? Loc.T("，当前不足：将自动改用 CPU（约 10 秒/张）")
+            : Loc.F("\nGPU 识别约需 {0:0.0} GB", needVram / 1024f) + (vramOk ? ""
+                : _config.BackendDevice == "auto" ? Loc.T("，当前不足：将自动改用 CPU（每张约 3～10 秒）")
                 : Loc.T("，当前不足：显存溢出到共享内存后识别会极慢，游戏也可能崩溃。建议在设置里改为“自动”或“CPU”"));
         rows.Add((FontAwesomeIcon.Microchip, _probe.VramFreeMB is null ? Grey : vramOk ? Green : Yellow, vramText));
         var ramOk = ModelReady || _probe.RamAvailMB >= SystemProbe.RequiredRamMB;

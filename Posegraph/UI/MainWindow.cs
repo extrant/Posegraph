@@ -2611,9 +2611,9 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private static readonly (string Key, string Label, string Tip)[] Devices =
     [
-        ("auto", "自动", "可用显存足够（约 3GB）时用 GPU，否则用 CPU"),
+        ("auto", "自动", "可用显存够就用 GPU，否则用 CPU。NVIDIA 显卡约需 1.7GB（不到 3GB 时分块使用，稍慢一点），AMD 约需 3GB"),
         ("cuda", "GPU", "总是用显卡（每张约 0.6～1.5 秒，开了快速识别更快）。显存紧张时可能拖慢甚至挤崩游戏"),
-        ("cpu", "CPU", "不占显存（约 10 秒/张，取决于 CPU），内存约需 4GB"),
+        ("cpu", "CPU", "不占显存（每张约 3～10 秒，取决于 CPU），内存约需 4GB"),
     ];
 
     private static readonly (int Seconds, string Label)[] ReleasePolicies =
