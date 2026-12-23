@@ -16,6 +16,7 @@ public static class MergeScenes
     public static void Register(Dictionary<string, Action<App, string>> scenes)
     {
         RegisterUiCheck(scenes);
+        scenes["bench-people"] = (app, _) => MergePeopleCheck.Run(app);   // bench- 开头的不包含在 all 里
         scenes["bench-paint"] = (app, path) =>
         {
             var image = Environment.GetEnvironmentVariable("MERGE_IMAGE") ?? throw new InvalidOperationException("没有设置 MERGE_IMAGE");

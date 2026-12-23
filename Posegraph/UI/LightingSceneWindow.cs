@@ -24,7 +24,7 @@ public sealed class LightingSceneWindow : Window
     private readonly LightingScene _scene;
 
     public LightingSceneWindow(LightingService service, Configuration config, IDalamudPluginInterface pi, LightingWindow lighting)
-        : base(Loc.T("Posegraph 3D 布光") + "###PosegraphLightingScene", ImGuiWindowFlags.NoCollapse)
+        : base(Loc.Title("Posegraph 3D 布光", "PosegraphLightingScene"), ImGuiWindowFlags.NoCollapse)
     {
         _service = service;
         _config = config;
@@ -45,7 +45,7 @@ public sealed class LightingSceneWindow : Window
         {
             Position = _lighting.WindowPos + new Vector2(_lighting.WindowSize.X + 4, 0);
             PositionCondition = ImGuiCond.Always;
-            var height = _lighting.WindowSize.Y;
+            var height = _lighting.WindowSize.Y / ImGuiHelpers.GlobalScale;   // 这里的尺寸 Dalamud 会再乘界面缩放
             SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(300, height), MaximumSize = new Vector2(2400, height) };
         }
         PosegraphTheme.Push();

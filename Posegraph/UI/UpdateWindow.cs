@@ -58,7 +58,7 @@ public sealed class UpdateWindow : Window, IDisposable
     private static Version Trim(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 
     public UpdateWindow(Configuration config, IDalamudPluginInterface pi, ITextureProvider textures)
-        : base(Loc.T("Posegraph 更新日志") + "###PosegraphChangelog",
+        : base(Loc.Title("Posegraph 更新日志", "PosegraphChangelog"),
                ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoTitleBar
                | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoDocking)
     {

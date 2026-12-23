@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Posegraph.Backend;
+using Posegraph.Library;
 
 namespace Posegraph.UI;
 
@@ -18,7 +19,8 @@ public sealed partial class MainWindow
 {
     /// <summary>
     /// 图里的一个人（涂抹的第 k 个图层）。Human：识别后在会话里的序号（没识别或这次没勾选为 null）。
-    /// Actor：对应的角色（ObjectIndex，本次 GPose 有效）。Params：这个人自己的调整值（编辑过才有）。
+    /// Actor：对应的角色（ObjectIndex，本次 GPose 有效）。Params：这个人自己的调整值（编辑过才有），Preset 是它用的预设。
+    /// Saved：这个人存进图库的修正（各人分开存，不碰单人模式那份）。
     /// </summary>
     public sealed class MergePerson
     {
@@ -26,6 +28,10 @@ public sealed partial class MainWindow
         public int? Actor { get; set; }
         public int? Human { get; set; }
         public RetargetParams? Params { get; set; }
+        public string? Preset { get; set; }
+        public SavedCorrection? Saved { get; set; }
+        /// <summary>在图库那份「各人的修正」里排第几（图已经换掉时按它写回去）；没存过、已删掉为 -1。</summary>
+        public int Slot { get; set; } = -1;
         public (string Text, Vector4 Color)? Status { get; set; }
     }
 
@@ -46,7 +52,7 @@ public sealed partial class MainWindow
     private int _recognizedVersion = -1;   // 上次识别时涂抹的版本（之后改过就提示重新识别）
     private string? _sessionKey;           // 当前会话的识别缓存键：普通会话是图片哈希，合并会话是图片 + 框 + 遮罩
     private volatile bool _mergeSession;   // 当前会话是合并模式的多人会话
-    private RetargetParams? _mergeBase;    // 合并会话里每个人的初始调整值（这张图保存的修正或预设）
+    private string _mergePreset = "photo";   // 合并会话里没编辑过、没存过修正的人用的预设
     private volatile bool _drafting, _loadingPaint, _mergeApplying;
     private MergePerson? _anchor;          // 复刻站位的基准人物（它的角色不动），没指定时取第一个能应用的人
 
@@ -111,8 +117,29 @@ public sealed partial class MainWindow
         if (!_mergeSession || !_config.ShowOnion || _paint is not { } paint) return [];
         return paint.People.ToArray()
                     .Where(p => p.Human is { } h && h != _person)
-                    .Select(p => (p.Human!.Value, (p.Params ?? _mergeBase ?? _params).Clone()))
+                    .Select(p => (p.Human!.Value, ParamsOf(p).Params))
                     .ToArray();
+    }
+
+    /// <summary>这个人现在的预设和调整值（拷贝）：编辑过的 → 存过的修正 → 预设默认值。</summary>
+    private (string Preset, RetargetParams Params) ParamsOf(MergePerson p)
+        => p.Params is { } own ? (p.Preset ?? _mergePreset, own.Clone())
+           : p.Saved is { } saved ? (saved.Preset, saved.Params.Clone())
+           : (_mergePreset, LoadParams(_mergePreset));
+
+    /// <summary>主窗口正在编辑的合并会话里的人；单人会话为 null。</summary>
+    private MergePerson? CurrentPerson => _mergeSession ? PersonOfHuman(_person) : null;
+
+    /// <summary>这个人有没有还没存的调整。</summary>
+    private bool IsUnsaved(MergePerson p)
+        => p.Params is { } own && (p.Saved is { } saved
+               ? FullSnapshot(p.Preset ?? _mergePreset, own) != FullSnapshot(saved.Preset, saved.Params)
+               : FullSnapshot("", own) != FullSnapshot("", LoadParams(p.Preset ?? _mergePreset)));
+
+    private void WritePeople(PaintState paint)
+    {
+        for (var i = 0; i < paint.People.Count; i++) paint.People[i].Slot = i;
+        Library.WritePeople(paint.Sha1, new SavedPeople([.. paint.People.Select(p => p.Saved)]));
     }
 
     /// <summary>会话里的第 human 个人在列表里的编号（从 1 开始）；不是合并会话时为 human + 1。</summary>
@@ -148,7 +175,7 @@ public sealed partial class MainWindow
                     // 重新打开同一张图：沿用上次各人选的角色、调整值
                     var people = previous is not null && previous.Sha1 == sha1 && previous.People.Count == doc.Count
                         ? previous.People
-                        : Enumerable.Range(0, doc.Count).Select(_ => new MergePerson()).ToList();
+                        : LoadPeople(sha1, doc.Count);
                     _paint = new PaintState(path, sha1, doc, people);
                     if (_config.SplitMerge && doc.Count > 0)
                     {
@@ -169,6 +196,16 @@ public sealed partial class MainWindow
         {
             Recognition.Log?.Invoke($"[合并] 读取涂抹 / 找人失败：{path}", ex);   // 只影响合并模式的提示，不打扰单人流程
         }
+    }
+
+    /// <summary>
+    /// 涂过的图读回来时各人的修正。以前的版本不分人，存的那份套给所有人：没有分人存过时照旧每人一份，之后各改各的。
+    /// </summary>
+    private List<MergePerson> LoadPeople(string sha1, int count)
+    {
+        var saved = Library.ReadPeople(sha1);
+        var old = saved is null ? Library.ReadCorrection(sha1) : null;
+        return [.. Enumerable.Range(0, count).Select(k => new MergePerson { Saved = saved is null ? old : saved.People.ElementAtOrDefault(k) })];
     }
 
     /// <summary>打开涂人窗口：这张图还没涂过就从两个空图层开始（照片从后端取，和识别用的同一张、方向已摆正）。</summary>
@@ -215,7 +252,8 @@ public sealed partial class MainWindow
     {
         if (Paint is not { } doc || _recognizing || _mergeApplying || k < 0 || k >= doc.Count) return;
         doc.RemoveLayer(k);
-        _paint!.People.RemoveAt(k);
+        _paint!.People[k].Slot = -1;
+        _paint.People.RemoveAt(k);
         SavePaint();
     }
 
@@ -226,7 +264,11 @@ public sealed partial class MainWindow
         try
         {
             if (p.Doc.Count == 0) Library.DeletePaint(p.Sha1);
-            else Library.WritePaint(p.Sha1, p.Doc.Save());
+            else
+            {
+                Library.WritePaint(p.Sha1, p.Doc.Save());
+                WritePeople(p);   // 图层增减后编号会变，跟着涂抹一起存
+            }
         }
         catch
         {
@@ -298,17 +340,14 @@ public sealed partial class MainWindow
             paint.People[chosen[i]].Status = null;
         }
         var first = paint.People[chosen[0]];
-        var fix = Library.ReadCorrection(sha1);
-        _preset = fix?.Preset ?? _config.DefaultPreset;
-        _mergeBase = fix?.Params.Clone() ?? LoadParams(_preset);
+        _mergePreset = _config.DefaultPreset;
         _session = info;
         _sessionKey = key;
         _imageSha1 = sha1;
         _mergeSession = true;
         _auxViews = [];
         _person = 0;
-        _params = (first.Params ?? _mergeBase).Clone();
-        _savedFix = fix is null ? null : FullSnapshot(fix.Preset, fix.Params);
+        ShowParamsOf(first);
         _selected = null;
         _result = null;
         if (first.Actor is { } actor && actor != _actor) SelectActor(actor);
@@ -323,6 +362,7 @@ public sealed partial class MainWindow
     public void AutoDraft()
     {
         if (_imagePath is not { } path || _imageSha1 is not { } sha1 || _drafting || _recognizing || !BackendOnline || !DetectorsReady) return;
+        StorePersonParams();
         _drafting = true;
         _recognizing = true;
         SetStatus(Loc.T("正在找图里的人…"), Yellow);
@@ -343,6 +383,7 @@ public sealed partial class MainWindow
                 var masks = await _client.MasksAsync(info.SessionId);
                 var paint = new PaintState(path, sha1, new MaskDocument(masks), people.Select(_ => new MergePerson()).ToList());
                 SavePaint();
+                CarryPeople(_paint, paint, info.ImageSize);
                 _paint = paint;
                 var chosen = Enumerable.Range(0, people.Count).ToList();
                 AdoptMergeSession(paint, chosen, info, key, sha1);
@@ -361,6 +402,33 @@ public sealed partial class MainWindow
                 _recognizing = false;
             }
         });
+    }
+
+    /// <summary>自动初稿换掉了原来涂的：和新涂抹范围基本重合的人，角色、调整值和存过的修正跟过去。</summary>
+    private static void CarryPeople(PaintState? from, PaintState to, int[] imageSize)
+    {
+        if (from is null || from.Sha1 != to.Sha1) return;
+        var taken = new HashSet<int>();
+        for (var i = 0; i < to.People.Count; i++)
+        {
+            if (to.Doc.Box(i, imageSize) is not { } box) continue;
+            var best = Enumerable.Range(0, Math.Min(from.People.Count, from.Doc.Count)).Where(k => !taken.Contains(k))
+                                 .Select(k => (Index: k, Overlap: from.Doc.Box(k, imageSize) is { } b ? BoxOverlap(box, b) : 0f))
+                                 .OrderByDescending(c => c.Overlap).FirstOrDefault();
+            if (best.Overlap < 0.5f) continue;
+            taken.Add(best.Index);
+            to.People[i] = from.People[best.Index];
+        }
+    }
+
+    /// <summary>两个框（x1,y1,x2,y2）的交并比。</summary>
+    private static float BoxOverlap(float[] a, float[] b)
+    {
+        var w = MathF.Min(a[2], b[2]) - MathF.Max(a[0], b[0]);
+        var h = MathF.Min(a[3], b[3]) - MathF.Max(a[1], b[1]);
+        if (w <= 0 || h <= 0) return 0;
+        var inter = w * h;
+        return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter);
     }
 
     /// <summary>涂人窗口「按识别结果重新生成」：看得见的部分换成当前多人会话的投影（被挡住的范围不动，可以撤销）。</summary>
@@ -410,7 +478,16 @@ public sealed partial class MainWindow
     /// <summary>把正在编辑的人的调整值记回这个人（切换人物、全部应用、重新识别前）。</summary>
     private void StorePersonParams()
     {
-        if (_mergeSession && PersonOfHuman(_person) is { } current) current.Params = _params.Clone();
+        if (CurrentPerson is not { } current) return;
+        current.Params = _params.Clone();
+        current.Preset = _preset;
+    }
+
+    /// <summary>主窗口换成这个人的预设、调整值和存过的修正。</summary>
+    private void ShowParamsOf(MergePerson p)
+    {
+        (_preset, _params) = ParamsOf(p);
+        _savedFix = p.Saved is { } saved ? FullSnapshot(saved.Preset, saved.Params) : null;
     }
 
     /// <summary>主窗口切到会话里的第 human 个人：换成这个人的调整值，切到这个人对应的角色。</summary>
@@ -420,7 +497,7 @@ public sealed partial class MainWindow
         {
             StorePersonParams();
             var next = PersonOfHuman(human);
-            _params = (next?.Params ?? _mergeBase ?? _params).Clone();
+            if (next is not null) ShowParamsOf(next);
             _selected = null;
             if (next?.Actor is { } actor && actor != _actor) SelectActor(actor);
         }
@@ -455,7 +532,7 @@ public sealed partial class MainWindow
         if (_mergeApplying || !_mergeSession || _session is null) return;
         StorePersonParams();
         var rows = People.Where(Ready)
-                         .Select(p => (Person: p, Human: p.Human!.Value, Actor: p.Actor!.Value, Params: (p.Params ?? _mergeBase ?? _params).Clone()))
+                         .Select(p => (Person: p, Human: p.Human!.Value, Actor: p.Actor!.Value, ParamsOf(p).Params))
                          .ToList();
         if (rows.Count == 0) return;
         var anchor = Anchor;
@@ -548,7 +625,7 @@ public sealed partial class MainWindow
             _config.CameraRotation = 0;   // 这里复刻的是正着的镜头：构图框、截图不能再按上次的顺旋 / 逆旋转 90°
             _pi.SavePluginConfig(_config);
         }
-        var p = (anchor.Params ?? _mergeBase ?? _params).Clone();
+        var p = ParamsOf(anchor).Params;
         SetStatus(Loc.T("复刻镜头中…"), Yellow);
         _ = Run(async () =>
         {

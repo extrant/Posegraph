@@ -76,6 +76,12 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
         var req = ctx.Request;
         try
         {
+            // 浏览器打开的网页也能往本机端口发请求；本插件、后端和脚本都不带这两个头，网页一律带
+            if (req.Headers["Origin"] is not null || req.Headers["Sec-Fetch-Site"] is "cross-site" or "same-site")
+            {
+                await WriteJson(ctx, 403, new { error = Loc.T("不接受网页发来的请求") });
+                return;
+            }
             var route = (req.HttpMethod, req.Url!.AbsolutePath.TrimEnd('/'));
             switch (route)
             {
@@ -245,6 +251,7 @@ public sealed class BridgeServer(IFramework framework, IClientState clientState,
 
         // 和界面上「应用」同一套写法：先清掉这些骨骼上的旧增量（含 Brio 里 IK 拖过的）再写
         var ok = await applier.WriteAsync(index, poseJson, once: !frozen);
+        if (ok) applier.NotifyMoved(index, PoseApplier.BoneNames(poseJson) ?? []);
         await WriteJson(ctx, ok ? 200 : 500, new { ok, frozen, objectIndex = index });
     }
 

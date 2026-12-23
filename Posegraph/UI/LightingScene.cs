@@ -439,7 +439,9 @@ public sealed class LightingScene(LightingService service, Configuration config)
             }
             // 距离衰减：按方案里这盏灯的距离归一（方案距离处为 1），按衰减曲线的幂次，Falloff 越大衰减越快；
             // 换曲线时 Solve 给颜色乘的补偿（DecayGain）在这里除掉，免得算两遍
-            var reference = spec.Distance * service.Subject!.Value.Scale * service.Tweaks.Distance;
+            // 新算法的颜色里已经乘了体型的平方（LevelLight），归一距离就不再乘体型
+            var lit = service.Subject!.Value;
+            var reference = spec.Distance * (lit.LevelLight ? 1f : lit.Scale) * service.Tweaks.Distance;
             var falloff = MathF.Pow(reference / MathF.Max(dist, 0.05f), LightKinds.Power(s.Decay) * s.Falloff)
                           / LightRigs.DecayGain(s.Decay, reference);
             sum += s.Color / LightRigs.BaseBrightness * (lambert * att * falloff);

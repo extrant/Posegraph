@@ -63,7 +63,7 @@ public sealed partial class VideoWindow : Window, IDisposable, IEmbeddable
 
     public VideoWindow(Configuration config, IDalamudPluginInterface pi, IFramework framework, ITextureProvider textures,
                        ITextureReadbackProvider readback, IGameGui gameGui, MainWindow main, BrioBridge brio, PoseApplier applier)
-        : base(Loc.T("Posegraph 视频") + "###PosegraphVideo")
+        : base(Loc.Title("Posegraph 视频", "PosegraphVideo"))
     {
         _config = config;
         _pi = pi;

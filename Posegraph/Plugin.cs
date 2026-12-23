@@ -82,6 +82,7 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(_main);
         _auxMenu = new AuxViewsMenu(_config, _main.Library, _main.Recognition, textures, readback, log);
         _main.AuxMenu = _auxMenu;
+        _main.LanguageChanged = () => Loc.Retitle(_windows.Windows);
         _library = new LibraryWindow(_config, pi, _main.Library, _main.Recognition, textures, readback, dragDrop, log,
                                      _main.OpenImage, _main.SaveToBrioAsync, () => _main.BackendOnline, _auxMenu);
         _windows.AddWindow(_library);

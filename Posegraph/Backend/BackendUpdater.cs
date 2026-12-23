@@ -12,6 +12,7 @@ namespace Posegraph.Backend;
 /// （GitHub Release 里的 zip，路径相对一键包根目录），缺哪个就下载哪个、校验 SHA-256 后解压进一键包，
 /// 老一键包点一次更新就补齐，不用重新下载整个一键包（打包见 packaging/build_backend_components.py）。
 /// 新源码要求的运行环境版本（version.json 的 runtime，Python / PyTorch 本身）高于一键包（根目录 runtime.json）时不替换，提示重新下载完整一键包。
+/// 源码里的每个文件都要和编译插件时内嵌的 SHA-256 清单对得上（下载可能走第三方加速站），多一个、少一个、改过都不装。
 /// 替换前停后端、旧版备份到 src.bak；停后端之后任何一步失败都换回旧版并重新启动（已解压的组件留着，旧版用不到也不影响）。
 /// </summary>
 public sealed class BackendUpdater : IDisposable
@@ -29,6 +30,43 @@ public sealed class BackendUpdater : IDisposable
     public sealed record Component(string Id, string Name, string NameEn, string[] Check, string Url, long Size, string Sha256)
     {
         public string Label => Loc.Lang == "en" ? NameEn : Name;
+    }
+
+    /// <summary>这一版插件对应的后端源码：相对 backend/src 的路径 → SHA-256（HashSource）。没有内嵌清单时为空。</summary>
+    public IReadOnlyDictionary<string, string> SourceHashes { get; init; } = EmbeddedHashes();
+
+    private static Dictionary<string, string> EmbeddedHashes()
+    {
+        using var stream = typeof(BackendUpdater).Assembly.GetManifestResourceStream("Posegraph.Backend.src.sha256");
+        if (stream is null) return [];
+        using var reader = new StreamReader(stream);
+        return ParseHashes(reader.ReadToEnd());
+    }
+
+    /// <summary>清单每行「SHA-256 路径」。</summary>
+    public static Dictionary<string, string> ParseHashes(string text)
+        => text.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToDictionary(l => l[65..].TrimEnd('\r'), l => l[..64], StringComparer.Ordinal);
+
+    /// <summary>源码文件的 SHA-256：文本先把 CRLF 换成 LF（和编译时算清单的一致，见 Posegraph.csproj）。</summary>
+    public static string HashSource(byte[] data)
+    {
+        if (Array.IndexOf(data, (byte)0) < 0) data = [.. data.Where((b, i) => !(b == '\r' && i + 1 < data.Length && data[i + 1] == '\n'))];
+        return Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+    }
+
+    /// <summary>压缩包里的后端源码和清单不一样的第一个文件；全都一样为 null。</summary>
+    private string? Mismatch(ZipArchive zip, string srcPrefix)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in zip.Entries.Where(e => e.FullName.StartsWith(srcPrefix, StringComparison.Ordinal) && !e.FullName.EndsWith('/')))
+        {
+            var path = entry.FullName[srcPrefix.Length..];
+            using var stream = entry.Open();
+            using var data = new MemoryStream();
+            stream.CopyTo(data);
+            if (!seen.Add(path) || !SourceHashes.TryGetValue(path, out var hash) || HashSource(data.ToArray()) != hash) return path;
+        }
+        return SourceHashes.Keys.FirstOrDefault(p => !seen.Contains(p));
     }
 
     public volatile bool Busy;
@@ -159,6 +197,9 @@ public sealed class BackendUpdater : IDisposable
             using (var reader = new StreamReader(versionEntry.Open()))
                 incoming = Parse(await reader.ReadToEndAsync());
             if ("v" + incoming.Version != tag) return Loc.F("版本不符：压缩包是 {0}，需要 {1}", incoming.Version, tag);
+            if (SourceHashes.Count == 0) return Loc.T("这个插件里没有后端文件清单，不能核对下载的后端，已取消");
+            if (Mismatch(zip, srcPrefix) is { } bad)
+                return Loc.F("下载的后端和这版插件对不上（{0}），没有安装。可能是下载加速站给的内容不对：换一个加速前缀或清空后再试", bad);
             if (incoming.Runtime > runtime)
                 return Loc.F("新版后端需要运行环境 {0}，一键包是 {1}：请再运行一键安装脚本 Install-Posegraph.bat，选这个文件夹", incoming.Runtime, runtime);
 

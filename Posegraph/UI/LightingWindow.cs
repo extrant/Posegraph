@@ -50,7 +50,7 @@ public sealed class LightingWindow : Window
     public LightingWindow(LightingService service, Configuration config, IDalamudPluginInterface pi, Func<int?> actor, Func<bool> inGpose,
                           Func<bool> hasPhoto, Func<Task<PhotoLighting?>> photoLighting, Func<string?> imageSha1, ImageLibrary library,
                           Func<(int Index, string Name)[]> actors)
-        : base(Loc.T("Posegraph 灯光") + "###PosegraphLighting")
+        : base(Loc.Title("Posegraph 灯光", "PosegraphLighting"))
     {
         _service = service;
         _config = config;
@@ -711,14 +711,19 @@ public sealed class LightingWindow : Window
                                      + "灯的位置相对脸和镜头，换站位、换地图都能直接用"));
         ImGui.SameLine();
         using (ImRaii.Disabled(!saved))
-            if (ImGuiComponents.IconButton("##deleteLight", FontAwesomeIcon.Trash))
+            if (ImGuiComponents.IconButton("##deleteLight", FontAwesomeIcon.Trash)) ImGui.OpenPopup("##deleteLightConfirm");
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(Loc.T("删除这张图存的灯光（现在的灯不变）"));
+        if (ImGui.BeginPopup("##deleteLightConfirm"))
+        {
+            ImGui.TextUnformatted(Loc.T("删掉后找不回来"));
+            if (ImGui.MenuItem(Loc.T("确定删除")) && saved)
             {
                 _library.DeleteLighting(sha1!);
                 SetStatus(Loc.T("已删除这张图存的灯光"), Grey);
-                ImGui.CloseCurrentPopup();
             }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(Loc.T("删除这张图存的灯光（现在的灯不变）"));
+            ImGui.EndPopup();
+        }
         if (Check(Loc.T("套姿势时恢复"), _config.LightRestoreFromLibrary, v => _config.LightRestoreFromLibrary = v,
                   Loc.T("给角色套主窗口的图时，这张图存过灯光就一并打上")))
             _pi.SavePluginConfig(_config);

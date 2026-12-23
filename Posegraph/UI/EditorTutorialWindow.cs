@@ -33,7 +33,7 @@ public sealed class EditorTutorialWindow : Window
     private sealed record Page(string Title, string[] Lines, Action<ImDrawListPtr, Vector2, Vector2, float> Picture);
 
     public EditorTutorialWindow(Configuration config, IDalamudPluginInterface pi)
-        : base(Loc.T("姿势编辑器教程") + "###PosegraphEditorTutorial",
+        : base(Loc.Title("姿势编辑器教程", "PosegraphEditorTutorial"),
                ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoDocking)
     {
         _config = config;

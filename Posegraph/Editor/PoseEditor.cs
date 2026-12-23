@@ -166,6 +166,7 @@ public sealed partial class PoseEditor(IFramework framework, IClientState client
         {
             // 什么都没改：动画接着播
             if (_pose is not null && _touched.Count == 0) _ = ResumeAsync(_actor, _speed, _keep);
+            else if (_pose is not null && _actor is { } edited) applier.NotifyMoved(edited, new HashSet<string>(_touched));   // 套过的表情跟着头走
             Gaze = _pose is { } pose && PoseNodes.Eyes.Any(_touched.Contains) && pose.Has(PoseNodes.Head)
                 ? PoseNodes.Eyes.Where(pose.Has).ToDictionary(e => e, e =>
                 {

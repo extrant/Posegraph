@@ -82,7 +82,8 @@ Task<bool> Start(string version)
 // 1. 旧一键包：缺两个组件，更新一次全部补齐
 var pkg = NewPackage();
 var backend = Path.Combine(pkg, "backend");
-using var updater = new BackendUpdater();
+var hashes = Hashes(source);
+using var updater = new BackendUpdater { SourceHashes = hashes };
 Check(BackendUpdater.NeedsUpdate(backend), "旧版本需要更新");
 var error = await updater.UpdateAsync(backend, proxy, Stop, Start);
 Check(error is null, $"更新成功 {error}");
@@ -189,14 +190,86 @@ Check(error is not null && BackendUpdater.Installed(Path.Combine(pkg8, "backend"
 
 // 11. 等新版启动时插件被卸载（后端跟着被关掉）：不是新版坏了，留着新版
 var pkg9 = NewPackage();
-var leaving = new BackendUpdater();
+var leaving = new BackendUpdater { SourceHashes = hashes };
 error = await leaving.UpdateAsync(Path.Combine(pkg9, "backend"), proxy, Stop, _ => { leaving.Dispose(); return Task.FromResult(false); });
 Check(error is null && BackendUpdater.Installed(Path.Combine(pkg9, "backend"))?.Version == "0.5.0", $"更新途中插件被卸载：不回滚新版 {error}");
 
-foreach (var dir in new[] { pkg, pkg2, pkg3, pkg4, pkg5, pkg6, pkg7, pkg8, pkg9 })
+// 12. 源码逐个核对：改过、多出、缺少文件的压缩包都不装，也不去碰正在跑的后端；行尾是 CRLF 还是 LF 不算改过
+var pkg10 = NewPackage();
+var backend10 = Path.Combine(pkg10, "backend");
+const string SourceUrl = "https://github.com/extrant/Posegraph/archive/refs/tags/v0.5.0.zip";
+async Task<string?> Tampered(Action<Dictionary<string, byte[]>> change, BackendUpdater with)
+{
+    var entries = Entries(source);
+    change(entries);
+    files[SourceUrl] = Zip(entries);
+    started.Clear();
+    var stopped = false;
+    var result = await with.UpdateAsync(backend10, proxy, () => { stopped = true; return Task.CompletedTask; }, Start);
+    if (result is not null) Check(!stopped && started.Count == 0 && File.ReadAllText(Path.Combine(backend10, "src/posegraph/app.py")) == "# old", "  旧后端没停、没动");
+    return result;
+}
+const string Src = "Posegraph-0.5.0/backend/src/posegraph/";
+error = await Tampered(e => e[Src + "app.py"] = "# evil"u8.ToArray(), updater);
+Check(error?.Contains("posegraph/app.py") == true, $"文件被改过：拒绝（{error}）");
+error = await Tampered(e => e[Src + "sitecustomize.py"] = "# evil"u8.ToArray(), updater);
+Check(error?.Contains("sitecustomize.py") == true, "多出一个文件：拒绝");
+error = await Tampered(e => e.Remove(Src + "components.json"), updater);
+Check(error?.Contains("components.json") == true, "少一个文件：拒绝");
+error = await Tampered(_ => { }, new BackendUpdater { SourceHashes = new Dictionary<string, string>() });
+Check(error is not null, "插件里没有清单：拒绝");
+error = await Tampered(e => e["Posegraph-0.5.0/README.md"] = "changed"u8.ToArray(), updater);
+Check(error is null, $"后端以外的文件不管 {error}");
+Check(BackendUpdater.HashSource("a\r\nb\n"u8.ToArray()) == BackendUpdater.HashSource("a\nb\n"u8.ToArray())
+      && BackendUpdater.HashSource([0, 13, 10]) != BackendUpdater.HashSource([0, 10]), "行尾不同算同一个文本文件，二进制原样算");
+files[SourceUrl] = source;
+
+// 13. 编译好的插件里内嵌的清单，和 git 里的 backend/src 完全一致（多了没提交的文件、漏了文件，用户就会更新不了）
+var dll = Path.Combine(repo, "Posegraph/bin/Release/Posegraph.dll");
+if (File.Exists(dll))
+{
+    using var stream = System.Reflection.Assembly.LoadFrom(dll).GetManifestResourceStream("Posegraph.Backend.src.sha256")!;
+    var embedded = BackendUpdater.ParseHashes(new StreamReader(stream).ReadToEnd());
+    var tracked = Git("ls-files -z backend/src").Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(p => p["backend/src/".Length..]).ToList();
+    if (tracked.Count == 0) Console.WriteLine("跳过 不在 git 仓库里，没核对内嵌清单");
+    else
+    {
+        Check(embedded.Keys.Order().SequenceEqual(tracked.Order()), $"内嵌清单的文件和 git 一样多（{embedded.Count} / {tracked.Count}）："
+              + string.Join("、", embedded.Keys.Except(tracked).Concat(tracked.Except(embedded.Keys)).Take(5)));
+        var different = tracked.Where(p => embedded.TryGetValue(p, out var h) && h != BackendUpdater.HashSource(File.ReadAllBytes(Path.Combine(repo, "backend/src", p)))).ToList();
+        Check(different.Count == 0, "内嵌清单和工作区的后端源码一致（不一致就重新编译）：" + string.Join("、", different.Take(5)));
+        if (Git("status --porcelain -- backend/src").Trim().Length > 0) Console.WriteLine("注意 backend/src 有没提交的改动：发版要在提交之后编译");
+    }
+}
+
+foreach (var dir in new[] { pkg, pkg2, pkg3, pkg4, pkg5, pkg6, pkg7, pkg8, pkg9, pkg10 })
     try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch { }
 Console.WriteLine(failures == 0 ? "全部通过" : $"{failures} 项失败");
 return failures == 0 ? 0 : 1;
+
+string Git(string arguments)
+{
+    using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments)
+        { WorkingDirectory = repo, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
+    var text = p.StandardOutput.ReadToEnd();
+    p.WaitForExit();
+    return text;
+}
+
+static Dictionary<string, byte[]> Entries(byte[] archive)
+{
+    using var zip = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
+    return zip.Entries.ToDictionary(e => e.FullName, e =>
+    {
+        using var data = new MemoryStream();
+        using var stream = e.Open();
+        stream.CopyTo(data);
+        return data.ToArray();
+    });
+}
+
+static Dictionary<string, string> Hashes(byte[] archive)
+    => Entries(archive).Where(e => e.Key.Contains("/backend/src/")).ToDictionary(e => e.Key[(e.Key.IndexOf("/backend/src/") + 13)..], e => BackendUpdater.HashSource(e.Value));
 
 static byte[] Zip(Dictionary<string, byte[]> entries)
 {

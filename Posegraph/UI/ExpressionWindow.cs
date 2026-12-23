@@ -75,7 +75,7 @@ public sealed class ExpressionWindow : Window, IEmbeddable, IDisposable
 
     public ExpressionWindow(Configuration config, IDalamudPluginInterface pi, IClientState clientState, ITextureProvider textures,
                             ITextureReadbackProvider readback, IDragDropManager dragDrop, MainWindow main, ExpressionWriter writer)
-        : base(Loc.T("Posegraph 表情") + "###PosegraphExpression")
+        : base(Loc.Title("Posegraph 表情", "PosegraphExpression"))
     {
         _config = config;
         _pi = pi;

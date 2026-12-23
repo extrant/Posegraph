@@ -58,6 +58,9 @@ public sealed record SavedLighting(Lighting.LightRig Rig, Lighting.RigTweaks Twe
 
 public sealed record SavedCorrection(string Preset, Backend.RetargetParams Params, DateTime SavedAt);
 
+/// <summary>合并模式里各人的修正：第 k 个是涂抹第 k 个图层的人，没存过的为 null。</summary>
+public sealed record SavedPeople(SavedCorrection?[] People);
+
 /// <summary>图库「表情」分类里一张图存的表情：选的是哪张脸（原图像素 x1,y1,x2,y2）和表情页的设置。不存换算出的骨骼（和角色种族有关，重新找脸只要零点几秒）。</summary>
 public sealed record SavedExpression(float[] Box, float Strength, Dictionary<string, float> Gains, List<string> Keep, bool Mirror, bool Symmetry,
                                      DateTime SavedAt);
@@ -444,6 +447,66 @@ public sealed class ImageLibrary
     public void DeletePaint(string sha1)
     {
         try { File.Delete(PaintPath(sha1)); } catch { }
+        DeletePeople(sha1);
+    }
+
+    // ------------------------------------------------------------------ 合并模式里各人的修正（和涂抹的图层一一对应）
+
+    private string PeoplePath(string sha1) => System.IO.Path.Combine(CacheDir, sha1 + ".people.json");
+
+    private HashSet<string>? _peopleFixed;   // 有人存过修正的哈希（同 _fixed）
+
+    /// <summary>合并模式里有人存过修正。</summary>
+    public bool HasPeopleCorrection(string sha1)
+    {
+        lock (_lock)
+        {
+            if (_peopleFixed is null)
+            {
+                _peopleFixed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (Directory.Exists(CacheDir))
+                    foreach (var f in Directory.EnumerateFiles(CacheDir, "*.people.json"))
+                    {
+                        var key = System.IO.Path.GetFileName(f)[..^".people.json".Length];
+                        if (ReadPeople(key) is { } p && p.People.Any(c => c is not null)) _peopleFixed.Add(key);
+                    }
+            }
+            return _peopleFixed.Contains(sha1);
+        }
+    }
+
+    /// <summary>各人的修正；没有这个文件（以前的版本存的图）或读不出来时返回 null。</summary>
+    public SavedPeople? ReadPeople(string sha1)
+    {
+        try
+        {
+            return File.Exists(PeoplePath(sha1)) && JsonSerializer.Deserialize<SavedPeople>(File.ReadAllText(PeoplePath(sha1)), Json) is { People: not null } p
+                ? p : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public void WritePeople(string sha1, SavedPeople people)
+    {
+        HasPeopleCorrection(sha1);   // 先建好索引
+        Directory.CreateDirectory(CacheDir);
+        var tmp = $"{PeoplePath(sha1)}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(people, Json));
+        File.Move(tmp, PeoplePath(sha1), true);
+        lock (_lock)
+        {
+            if (people.People.Any(c => c is not null)) _peopleFixed!.Add(sha1);
+            else _peopleFixed!.Remove(sha1);
+        }
+    }
+
+    private void DeletePeople(string sha1)
+    {
+        try { File.Delete(PeoplePath(sha1)); } catch { }
+        lock (_lock) _peopleFixed?.Remove(sha1);
     }
 
     // ------------------------------------------------------------------ 每张图保存的修正

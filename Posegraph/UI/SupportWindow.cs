@@ -56,7 +56,7 @@ public sealed class SupportWindow : Window, IDisposable
     private Task<IDalamudTextureWrap>? _qr;
 
     public SupportWindow(ITextureProvider textures)
-        : base(Loc.T("支持 Posegraph") + "###PosegraphSupport",
+        : base(Loc.Title("支持 Posegraph", "PosegraphSupport"),
                ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoDocking
                | ImGuiWindowFlags.AlwaysAutoResize)
     {

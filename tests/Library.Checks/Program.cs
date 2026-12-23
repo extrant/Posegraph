@@ -98,11 +98,28 @@ internal static class Checks
             string pose = Dir("姿势"), pose2 = Dir("姿势2"), inner = Dir("姿势2", "里面");
             Check(move.Lib.Move([pose], pose2).Count == 0 && Directory.Exists(Path.Combine(pose2, "姿势")), "「姿势」能移进「姿势2」（以前误当成自己的子文件夹）");
             Check(move.Lib.Move([pose2], inner).Count == 1 && Directory.Exists(pose2), "不能移进自己的子文件夹");
+
+            // 合并模式各人的修正：和单人模式那份互不相干，第几个人存在第几格
+            var (people, _) = New("各人");
+            const string sha = "ABC123";
+            SavedCorrection Fix(float x) => new("photo", new Posegraph.Backend.RetargetParams { RootOffset = [x, 0, 0] }, DateTime.Now);
+            Check(people.ReadPeople(sha) is null && !people.HasPeopleCorrection(sha), "各人的修正：没存过读出来是空");
+            people.WritePeople(sha, new SavedPeople([null, null]));
+            Check(people.ReadPeople(sha) is { People: [null, null] } && !people.HasPeopleCorrection(sha), "都没调整过：有记录，图库不显示有修正");
+            people.WriteCorrection(sha, Fix(9));
+            people.WritePeople(sha, new SavedPeople([null, Fix(2)]));
+            people = New("各人").Lib;
+            Check(people.ReadPeople(sha) is { People: [null, { } second] } && second.Params.RootOffset[0] == 2 && people.HasPeopleCorrection(sha), "第 2 个人的修正存在第 2 格");
+            Check(people.ReadCorrection(sha)?.Params.RootOffset[0] == 9, "单人模式那份没被动过");
+            people.WritePaint(sha, [1, 2, 3]);
+            people.DeletePaint(sha);
+            Check(people.ReadPeople(sha) is null && !people.HasPeopleCorrection(sha) && people.HasCorrection(sha), "涂抹删掉：各人的修正跟着删，单人模式的留着");
         }
         finally
         {
             try { Directory.Delete(root, true); } catch { }
         }
+        LightSizeChecks.Run(Check);
         Console.WriteLine(_failures == 0 ? "全部通过" : $"{_failures} 项失败");
         return _failures == 0 ? 0 : 1;
     }

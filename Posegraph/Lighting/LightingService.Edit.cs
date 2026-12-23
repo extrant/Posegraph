@@ -63,7 +63,7 @@ public sealed partial class LightingService
         var name = preset.Spec.Name;   // 存中文原名（界面显示时翻译，见 LightRigs.DisplayName；补光倍数也按名字认）
         if (Active is null)
         {
-            var rig = new LightRig(LightRigs.ManualRigId, "自定义", Loc.T("自己加的灯"), [preset.Spec]);
+            var rig = new LightRig(LightRigs.ManualRigId, "自定义", Loc.T("自己加的灯"), [preset.Spec], Sizing: 1);
             var error = await ApplyAsync(rig, actor);
             if (error is null) SelectedLight = 0;
             return error;

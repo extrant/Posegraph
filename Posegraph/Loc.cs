@@ -31,6 +31,24 @@ public static partial class Loc
         return pi.UiLanguage.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh" : "en";
     }
 
+    private static readonly Dictionary<string, string> Titles = [];   // 窗口 ID → 中文标题
+
+    /// <summary>窗口标题（带固定的 ### ID），记下来以便切换语言时换掉。</summary>
+    public static string Title(string zh, string id)
+    {
+        Titles[id] = zh;
+        return $"{T(zh)}###{id}";
+    }
+
+    /// <summary>切换语言后把窗口标题换成新语言；ID 不变，窗口位置、大小照旧。</summary>
+    public static void Retitle(IEnumerable<Dalamud.Interface.Windowing.IWindow> windows)
+    {
+        foreach (var window in windows)
+            if (window.WindowName.IndexOf("###", StringComparison.Ordinal) is var at and >= 0
+                && Titles.TryGetValue(window.WindowName[(at + 3)..], out var zh))
+                window.WindowName = Title(zh, window.WindowName[(at + 3)..]);
+    }
+
     public static string T(string zh) => Lang == "en" && En.TryGetValue(zh, out var en) ? en : zh;
 
     public static string F(string zh, params object?[] args) => string.Format(CultureInfo.InvariantCulture, T(zh), args);

@@ -30,6 +30,45 @@
 		<EmbeddedResource Include="Support\wechat.jpg" LogicalName="Posegraph.Support.wechat.jpg" />
 	</ItemGroup>
 
+	<!-- 后端源码每个文件的 SHA-256，编译时现算、内嵌进插件：一键更新从 GitHub（或下载加速站）下来的源码逐个核对。
+	     换行统一按 LF 算（本机文件可能是 CRLF，GitHub 的压缩包是 LF），和 BackendUpdater.HashSource 一致 -->
+	<UsingTask TaskName="HashBackendSource" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+		<ParameterGroup>
+			<Root ParameterType="System.String" Required="true" />
+			<Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+			<Output ParameterType="System.String" Required="true" />
+		</ParameterGroup>
+		<Task>
+			<Using Namespace="System.IO" />
+			<Using Namespace="System.Linq" />
+			<Using Namespace="System.Security.Cryptography" />
+			<Code Type="Fragment" Language="cs"><![CDATA[
+var root = Path.GetFullPath(Root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+var lines = Files.Select(f => Path.GetFullPath(f.ItemSpec)).Select(path =>
+{
+    var data = File.ReadAllBytes(path);
+    if (Array.IndexOf(data, (byte)0) < 0) data = data.Where((b, i) => !(b == 13 && i + 1 < data.Length && data[i + 1] == 10)).ToArray();
+    using (var sha = SHA256.Create())
+        return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant() + " " + path.Substring(root.Length).Replace('\\', '/');
+}).OrderBy(l => l.Substring(65), StringComparer.Ordinal);
+var text = string.Join("\n", lines) + "\n";
+if (!File.Exists(Output) || File.ReadAllText(Output) != text) File.WriteAllText(Output, text);
+]]></Code>
+		</Task>
+	</UsingTask>
+	<Target Name="EmbedBackendHashes" BeforeTargets="AssignTargetPaths">
+		<ItemGroup>
+			<BackendSource Include="..\backend\src\**\*" Exclude="..\backend\src\**\__pycache__\**;..\backend\src\*.egg-info\**" />
+		</ItemGroup>
+		<Error Condition="'@(BackendSource)' == ''" Text="backend/src not found: the plugin needs it to embed the backend file hashes" />
+		<MakeDir Directories="$(IntermediateOutputPath)" />
+		<HashBackendSource Root="..\backend\src" Files="@(BackendSource)" Output="$(IntermediateOutputPath)backend-src.sha256" />
+		<ItemGroup>
+			<EmbeddedResource Include="$(IntermediateOutputPath)backend-src.sha256" LogicalName="Posegraph.Backend.src.sha256" />
+			<FileWrites Include="$(IntermediateOutputPath)backend-src.sha256" />
+		</ItemGroup>
+	</Target>
+
 	<!-- Debug 版也开优化：姿势编辑器的手部吸附是纯计算，不开优化在游戏里慢好几倍 -->
 	<PropertyGroup Condition="'$(Configuration)' == 'Debug'">
 		<Optimize>true</Optimize>

@@ -49,7 +49,7 @@ public sealed class MaskEditorWindow : Window, IDisposable
     private bool _erasing;
 
     public MaskEditorWindow(MainWindow main, ITextureProvider textures)
-        : base(Loc.T("Posegraph 涂人") + "###PosegraphMasks")
+        : base(Loc.Title("Posegraph 涂人", "PosegraphMasks"))
     {
         _main = main;
         _textures = textures;

@@ -111,6 +111,14 @@ async def _language(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def _no_web_pages(request: Request, call_next):
+    """浏览器里打开的网页也能往本机端口发请求。插件和脚本不带这两个头，网页一律带：拒绝。直接在地址栏打开（none）照常。"""
+    if "origin" in request.headers or request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+        return JSONResponse({"detail": "requests from web pages are not accepted"}, status_code=403)
+    return await call_next(request)
+
+
 def _load_model() -> None:
     global _last_used
     with _model_lock:

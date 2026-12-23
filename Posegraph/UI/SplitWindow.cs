@@ -48,7 +48,7 @@ public sealed class SplitWindow : Window, IDisposable, IEmbeddable
 
     public SplitWindow(Configuration config, IDalamudPluginInterface pi, MainWindow main, LibraryWindow libraryWindow,
                        ImageLibrary library, AuxViewsMenu auxMenu, ITextureProvider textures, IDragDropManager dragDrop, IPluginLog log)
-        : base(Loc.T("Posegraph 角色列表") + "###PosegraphSplit")
+        : base(Loc.Title("Posegraph 角色列表", "PosegraphSplit"))
     {
         _config = config;
         _pi = pi;

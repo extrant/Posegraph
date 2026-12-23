@@ -55,7 +55,7 @@ public sealed class IdleWindow : Window
 
     public IdleWindow(IdleService idle, Func<string?> currentRace, Func<string, IReadOnlyList<string>, Task<Dictionary<string, string>>> poses,
                       Func<bool> backendOnline)
-        : base(Loc.T("Posegraph 转换为 idle") + "###PosegraphIdle")
+        : base(Loc.Title("Posegraph 转换为 idle", "PosegraphIdle"))
     {
         _idle = idle;
         _currentRace = currentRace;

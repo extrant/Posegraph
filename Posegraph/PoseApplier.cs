@@ -101,6 +101,14 @@ public sealed class PoseApplier(IFramework framework, IClientState clientState, 
     /// <summary>姿势成功套到角色上之后。灯光按新姿势重新摆、从图库恢复灯光、表情跟着头重新放用。</summary>
     public event Action<AppliedPose>? Applied;
 
+    /// <summary>
+    /// 不走 ApplyAsync 改的姿势（姿势编辑器点完成、HTTP 接口写姿势）写好之后：只有表情要跟着头走。
+    /// 不触发 Applied——那会按图库恢复灯光、忘掉主窗口记着的姿势。
+    /// </summary>
+    public event Action<AppliedPose>? Moved;
+
+    public void NotifyMoved(int index, IReadOnlySet<string> bones) => Moved?.Invoke(new AppliedPose(index, index, bones, false));
+
     /// <summary>冻结动画、等几帧再导入（否则待机动画会让姿势漂移），之后再应用一次。返回错误信息，成功为 null。</summary>
     public async Task<string?> ApplyAsync(int? actor, string poseJson, bool restored = false, bool foreign = false)
         => (await ApplyToAsync(actor, poseJson, restored, foreign)).Error;

@@ -65,7 +65,7 @@ public sealed class GoboWindow : Window
     /// <param name="lightingOpen">灯光窗口开着没有：关着时这个窗口也不显示。</param>
     public GoboWindow(LightingService service, ITextureProvider textures, Configuration? config = null, Action? save = null,
                       Func<(Vector2 Pos, Vector2 Size)>? anchor = null, Func<bool>? lightingOpen = null)
-        : base(Loc.T("Posegraph 遮罩片") + "###PosegraphGobos")
+        : base(Loc.Title("Posegraph 遮罩片", "PosegraphGobos"))
     {
         _service = service;
         _textures = textures;

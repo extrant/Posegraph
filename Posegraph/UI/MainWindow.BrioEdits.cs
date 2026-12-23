@@ -16,9 +16,10 @@ public sealed partial class MainWindow
     private static readonly TimeSpan BrioEditPollInterval = TimeSpan.FromSeconds(2);
 
     // 最近一次推送到角色的姿势，以及当时的参数、参考姿势、角色和会话（比较、换算都以它为准）。
-    // Base：套好后读回的基准（刚套完、还没读到时 null）。Actor 是下拉框选的（null 是「GPose 目标」），Index、Race 是实际套到的那个角色：之后切换目标也还认得是谁
+    // Base：套好后读回的基准（刚套完、还没读到时 null）。Who：合并会话里是哪个人（单人会话为 null）。Actor 是下拉框选的（null 是「GPose 目标」），Index、Race 是实际套到的那个角色：之后切换目标也还认得是谁
     private sealed record Pushed(string Pose, RetargetParams Params, string? Reference, bool Trust, int? Actor, int Index, string? Race,
-                                 string Sid, int Person, string? Sha1, IReadOnlySet<string> Bones, DateTime At, PoseApplier.PoseReading? Base = null)
+                                 string Sid, int Person, string? Sha1, IReadOnlySet<string> Bones, DateTime At, string Preset,
+                                 MergePerson? Who = null, PoseApplier.PoseReading? Base = null)
     {
         /// <summary>读回的姿势换算成「从推送的姿势改起」：扣掉游戏自己转头等本来就有的差。</summary>
         public string Edited(string now) => Base is { } b ? PoseDiff.Rebase(now, b.Pose, Pose) : now;
@@ -38,7 +39,7 @@ public sealed partial class MainWindow
         var trust = _referenceSignature is { } sig && _cleanSignatures.Contains(sig);
         var bones = (PoseApplier.BoneNames(pose) ?? []).Where(PoseDiff.Counts).ToHashSet();
         var pushed = new Pushed(pose, _params.Clone(), _reference, trust, _actor, index, _raceOverride ?? _detectedRace, session.SessionId, _person,
-                                _imageSha1, bones, DateTime.UtcNow);
+                                _imageSha1, bones, DateTime.UtcNow, _preset, CurrentPerson);
         _pushed = pushed;
         _brioEdited = null;
         _brioEditCount = 0;
@@ -181,8 +182,9 @@ public sealed partial class MainWindow
             _brioEdited = null;
             _brioEditCount = 0;
             var what = EditParts(r, moved, gaze);
-            SetStatus(current ? Loc.F("已把姿势编辑器的改动（{0}）存进这张图的修正", what) : Loc.F("已把姿势编辑器的改动（{0}）存进上一张图的修正", what),
-                      Green);
+            SetStatus(current ? Loc.F("已把姿势编辑器的改动（{0}）存进这张图的修正", what)
+                      : pushed.Who is not null && sha1 == _imageSha1 ? Loc.F("已把姿势编辑器的改动（{0}）存进编辑的那个人的修正", what)
+                      : Loc.F("已把姿势编辑器的改动（{0}）存进上一张图的修正", what), Green);
         }
         catch (Exception ex)
         {
@@ -202,19 +204,55 @@ public sealed partial class MainWindow
         SetError(Loc.F("姿势编辑器的改动没能存进图库：{0}", why) + Loc.T("。改动还在角色身上，换图前会再存一次"));
     }
 
-    /// <summary>编辑结果写进这张图的修正；正开着这张图时，3D 页、调整页跟着更新（不重新推送）。返回是不是现在开着的图。</summary>
+    /// <summary>
+    /// 编辑结果写进这张图的修正（合并会话里只写进编辑的那个人的）；正开着这张图、这个人时，3D 页、调整页跟着更新（不重新推送）。
+    /// 返回是不是现在开着的图和人。
+    /// </summary>
     private bool StoreEdit(Pushed pushed, string sha1, BrioEditsResult r, bool moved, Dictionary<string, float[]>? gaze)
     {
-        var current = sha1 == _imageSha1;
+        var current = sha1 == _imageSha1 && pushed.Who == CurrentPerson;
         var p = current ? _params : pushed.Params.Clone();
         p.Offsets = new Dictionary<string, float[]>(r.Offsets);
         if (moved) p.RootOffset = (float[])r.RootOffset!.Clone();
         if (gaze is not null) p.Gaze = gaze.ToDictionary(kv => kv.Key, kv => (float[])kv.Value.Clone());
-        Library.WriteCorrection(sha1, new SavedCorrection(_preset, p.Clone(), DateTime.Now));
+        StoreFix(sha1, pushed.Who, current ? _preset : pushed.Preset, p);
         if (!current) return false;
         _savedFix = FullSnapshot(_preset, _params);
         RequestRetarget(false);
         return true;
+    }
+
+    /// <summary>
+    /// 把一份修正存进图库：who 为 null 是单人模式，存成这张图的；合并会话里只存这个人的，不碰别人和单人模式那份。
+    /// </summary>
+    private void StoreFix(string sha1, MergePerson? who, string preset, RetargetParams p)
+    {
+        var fix = new SavedCorrection(preset, p.Clone(), DateTime.Now);
+        if (who is null)
+        {
+            Library.WriteCorrection(sha1, fix);
+            return;
+        }
+        (who.Saved, who.Params, who.Preset) = (fix, p.Clone(), preset);
+        if (_paint is { } paint && paint.Sha1 == sha1)
+        {
+            if (paint.People.Contains(who)) WritePeople(paint);
+        }
+        else if (Library.ReadPeople(sha1) is { } stored && who.Slot >= 0 && who.Slot < stored.People.Length)
+        {
+            stored.People[who.Slot] = fix;   // 已经换到别的图了：直接改那张图存的那份
+            Library.WritePeople(sha1, stored);
+        }
+    }
+
+    /// <summary>「保存修正」：单人模式存这张图的；合并会话里把每个人没存的调整各存各的。</summary>
+    private void SaveFix(string sha1)
+    {
+        StoreFix(sha1, CurrentPerson, _preset, _params);
+        if (_mergeSession)
+            foreach (var p in People.Where(IsUnsaved).ToList())
+                StoreFix(sha1, p, p.Preset ?? _mergePreset, p.Params!);
+        _savedFix = FullSnapshot(_preset, _params);
     }
 
     private static string EditParts(BrioEditsResult r, bool moved, Dictionary<string, float[]>? gaze)
@@ -280,7 +318,7 @@ public sealed partial class MainWindow
                     var saved = "";
                     if (pushed.Sha1 is { } sha1 && sha1 == _imageSha1)
                     {
-                        Library.WriteCorrection(sha1, new SavedCorrection(_preset, _params.Clone(), DateTime.Now));
+                        StoreFix(sha1, pushed.Who, _preset, _params);
                         _savedFix = FullSnapshot(_preset, _params);
                         saved = Loc.T("，已存进图库");
                     }

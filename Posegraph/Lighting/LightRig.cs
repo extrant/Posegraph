@@ -44,9 +44,13 @@ public enum LightEffect
     Lightning,
 }
 
-/// <summary>一套布光方案。</summary>
+/// <summary>
+/// 一套布光方案。Tweaks：存方案时的整体亮度、冷暖这些；旧存档、内置方案没有。
+/// Sizing：灯距怎么跟体型走。0（旧存档没有这一项）= 按眼睛离地的高度缩短，亮度不跟着变，存的时候什么样还是什么样；
+/// 1 = 按身体本身的大小（坐下、躺下不变），灯近了亮度跟着减，脸上一样亮。
+/// </summary>
 public sealed record LightRig(string Id, string Name, string Description, LightSpec[] Lights, bool Custom = false,
-                              RigTweaks? Tweaks = null);   // Tweaks：存方案时的整体亮度、冷暖这些；旧存档、内置方案没有
+                              RigTweaks? Tweaks = null, int Sizing = 0);
 
 /// <summary>角色的脸（Subject）、身体朝向和骨骼的世界坐标（Brio 骨骼名）。</summary>
 public sealed record PersonShape(Subject Subject, Quaternion Rotation, IReadOnlyDictionary<string, Vector3> Bones);
@@ -63,6 +67,34 @@ public readonly record struct Subject(Vector3 Face, Vector3 Forward, Vector3 Up,
     public Vector3? Feet { get; init; }
     public float? Side { get; init; }
 
+    /// <summary>身体本身的大小（人族中原 = 1，按骨骼长度，坐着躺着都一样）；0 = 没量到。Scale 是眼睛离地的高度，坐下就变小。</summary>
+    public float Body { get; init; }
+
+    /// <summary>灯按 Scale 挪近、挪远时，亮度跟着减、加，脸上一样亮（见 LightRig.Sizing）。</summary>
+    public bool LevelLight { get; init; }
+
+    /// <summary>给 sizing 这种算法的方案用的样子：新算法把 Scale 换成身体本身的大小。</summary>
+    public Subject Sized(int sizing) => sizing == 0 ? this : this with { Scale = Body > 0 ? Body : Scale, LevelLight = true };
+
+    /// <summary>身体本身的大小：一条腿和脊柱、脖子各段骨头长度之和（世界坐标），和人族中原站着时的眼高比例对得上。缺骨头为 0。</summary>
+    public static float BodySize(IReadOnlyDictionary<string, Vector3> bones)
+    {
+        var sum = 0f;
+        foreach (var chain in SizeChains)
+            for (var i = 1; i < chain.Length; i++)
+            {
+                if (!bones.TryGetValue(chain[i - 1], out var a) || !bones.TryGetValue(chain[i], out var b)) return 0;
+                sum += Vector3.Distance(a, b) * (chain[0] == "j_kosi" ? 1f : 0.5f);
+            }
+        return float.IsFinite(sum) ? Math.Clamp(sum / 1.41f, 0.3f, 1.6f) : 0;
+    }
+
+    private static readonly string[][] SizeChains =
+    [
+        ["j_kosi", "j_sebo_a", "j_sebo_b", "j_sebo_c", "j_kubi", "j_kao"],
+        ["j_asi_a_l", "j_asi_b_l", "j_asi_c_l", "j_asi_d_l"], ["j_asi_a_r", "j_asi_b_r", "j_asi_c_r", "j_asi_d_r"],
+    ];
+
     /// <summary>头的大小（人族中原 = 1）；0 = 没量，按体型算（见 HeadScale）。各种族头差不多大，拉拉菲尔的体型只有一半、头却不小，所以分开量。</summary>
     public float Head { get; init; }
 
@@ -78,6 +110,7 @@ public readonly record struct Subject(Vector3 Face, Vector3 Forward, Vector3 Up,
                            Scale + (target.Scale - Scale) * k)
         {
             Pelvis = Opt(Pelvis, target.Pelvis, k), Feet = Opt(Feet, target.Feet, k), Side = target.Side ?? Side,
+            Body = Body > 0 && target.Body > 0 ? Body + (target.Body - Body) * k : target.Body,
         };
     }
     public Vector3 Center { get; init; } = Face;
@@ -106,7 +139,7 @@ public static class LightRigs
     /// <summary>主光亮度 1 时的颜色幅度。Brio 新建灯默认 20，游戏里实测这几套方案用 20 偏亮，取一半。</summary>
     public const float BaseBrightness = 10f;
 
-    public static readonly LightRig[] Builtin =
+    private static readonly LightRig[] BuiltinRigs =
     [
         new("loop", "环形光", "最常用的自然人像：主光略偏一侧，鼻子下有一小块阴影",
         [
@@ -436,6 +469,9 @@ public static class LightRigs
         ]),
     ];
 
+    /// <summary>内置方案（都用按身体大小的新算法）。</summary>
+    public static readonly LightRig[] Builtin = [.. BuiltinRigs.Select(r => r with { Sizing = 1 })];
+
     /// <summary>
     /// 「添加灯」的预设：常见的单盏灯，加进正在调的那一套（多人时跟着「调哪一套」走）。
     /// 方位正值偏向主光那一侧（脸转过去的一侧），负值是另一侧。
@@ -549,7 +585,7 @@ public static class LightRigs
             : Loc.F("按照片估的光：主光方位 {0:0}°、仰角 {1:0}°，光比约 {2:0.#}:1", lights[0].Azimuth, lights[0].Elevation, photo.Ratio);
         if (photo.Source == "body") description = Loc.T("照片里没有脸，按身上露出的皮肤估的。") + description;
         if (photo.Source == "coarse") description = Loc.T("照片里没有脸、露出的皮肤也少，按衣服的明暗强制估的，只当个大概。") + description;
-        return new LightRig(PhotoRigId, "照片同款", description, [.. specs]);
+        return new LightRig(PhotoRigId, "照片同款", description, [.. specs], Sizing: 1);
     }
 
     /// <summary>照片背景比脸暗这么多以下（亮度比）就不加背景光：暗背景本来就没光照着。</summary>
@@ -661,7 +697,7 @@ public static class LightRigs
         var single = Framed(people[0], framing).DistanceScale;
         return new Subject(face, forward, up, scale)
         {
-            Pelvis = people[0].Pelvis, Feet = people[0].Feet, Side = people[0].Side,
+            Pelvis = people[0].Pelvis, Feet = people[0].Feet, Side = people[0].Side, LevelLight = people[0].LevelLight,
             Center = center, Reach = reach,
             DistanceScale = MathF.Max(single, GroupDistance * reach / (KeyDistance * scale)),
         };
@@ -709,9 +745,10 @@ public static class LightRigs
             var dir = Vector3.Normalize(horizontal * MathF.Cos(el) + up * MathF.Sin(el));
             var distance = l.Distance * subject.Scale * tweaks.Distance * subject.DistanceScale;
             var position = subject.Center + dir * distance;
-            // 范围大时灯拉远了：按平方衰减补回来，脸上的亮度和照脸时差不多
+            // 范围大时灯拉远了：按平方衰减补回来，脸上的亮度和照脸时差不多；体型小、灯跟着挪近时同样减回去
+            var level = subject.LevelLight ? subject.Scale * subject.Scale : 1f;
             var color = (l.Rgb is { Length: 3 } rgb ? new Vector3(rgb[0], rgb[1], rgb[2]) : KelvinToRgb(l.Kelvin + tweaks.Warmth))
-                        * (BaseBrightness * l.Power * tweaks.Brightness * gain * subject.DistanceScale * subject.DistanceScale
+                        * (BaseBrightness * l.Power * tweaks.Brightness * gain * level * subject.DistanceScale * subject.DistanceScale
                            * DecayGain(l.Decay, distance));
             // 光斑至少罩住要照的范围（照脸时几乎不影响，照全身时窄光会被放宽）。遮罩片是光路里按米摆的片子，光斑放宽不改图案在人身上的大小
             var angle = l.Kind == LightKind.Point ? l.SpotAngle

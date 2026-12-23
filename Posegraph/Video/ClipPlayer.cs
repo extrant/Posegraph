@@ -49,6 +49,8 @@ public sealed class ClipPlayer : IDisposable
     private bool _moved;          // 走动模式挪过角色（停止时要放回去）
     private bool _frozen;         // 已经冻结过这个角色的动画
     private bool _dirty = true;
+    private int _stopping;        // 刚停住动画：再过这么多帧才真停稳，期间每帧重写（增量是按当时的动画算的）
+    private double _relax;        // 刚停住动画：游戏还要约 3 秒把头和视线慢慢转回来，剩这么多秒，期间隔一会儿重写一次
     private int _settle;          // 停下来后还要继续拧视线的帧数（视线是逐帧闭环修正的，跳转后要几帧才收敛）
     private (Vector3 Forward, Vector3 Up)? _goalView;
     private List<Extra> _extras = [];
@@ -266,6 +268,17 @@ public sealed class ClipPlayer : IDisposable
             }
             _dirty = true;
         }
+        if (_stopping > 0)
+        {
+            _stopping--;
+            _dirty = true;
+        }
+        if (_relax > 0)
+        {
+            var left = _relax - framework.UpdateDelta.TotalSeconds;
+            if (left <= 0 || (int)(left / RelaxStep) != (int)(_relax / RelaxStep)) _dirty = true;
+            _relax = left;
+        }
         if (_dirty) Apply();
         else if (_settle > 0 && DriveCamera && _goalView is { } view)
         {
@@ -274,6 +287,17 @@ public sealed class ClipPlayer : IDisposable
             if (ViewError < 0.05f) _settle = 0;
         }
     }
+
+    /// <summary>把动画停在当前帧（Freeze 几帧后会倒回开头，第一帧的姿势就偏了）；停不住才用 Freeze。</summary>
+    private void StopAnimation(IGameObject actor)
+    {
+        if (_brio.Hold(actor) is { } before) _brio.Keep(actor);
+        else before = _brio.Freeze(actor) ? 1f : 0f;
+        if (before != 0f) (_stopping, _relax) = (StopTicks, RelaxSeconds);
+    }
+
+    private const int StopTicks = 6;
+    private const double RelaxSeconds = 3.25, RelaxStep = 0.25;   // 停住后每 0.25 秒重写一次，最后一次在 3.25 秒
 
     private void Apply()
     {
@@ -290,7 +314,7 @@ public sealed class ClipPlayer : IDisposable
         }
         if (!_frozen)
         {
-            _brio.Freeze(actor);
+            StopAnimation(actor);
             _frozen = true;
         }
         var applied = ApplyPose(actor, clip.People[0].PoseJson(clip, Time), _bones);
@@ -305,12 +329,12 @@ public sealed class ClipPlayer : IDisposable
             {
                 var (pos, rot, _) = _brio.GetModelTransform(other);
                 extra.Original ??= (pos ?? other.Position, rot ?? Quaternion.CreateFromAxisAngle(Vector3.UnitY, other.Rotation));
-                _brio.Freeze(other);
+                StopAnimation(other);
                 extra.Frozen = true;
             }
             applied &= ApplyPose(other, clip.People[extra.Person].PoseJson(clip, Time), extra.Bones);
         }
-        AppliedTime = applied ? Time : null;
+        AppliedTime = applied && _stopping == 0 && _relax <= 0 ? Time : null;   // 还会重写就不算停稳：视频页拿它当起点找 Brio 里的改动
         if (clip.CameraAt(Time) is not { } cam) return;
         var (p0, q0, s) = _base.Value;
         Vector3 position, forward, up;

@@ -55,7 +55,7 @@ public sealed partial class CompositionWindow : Window, IEmbeddable
     public CompositionWindow(Configuration config, IDalamudPluginInterface pi, IFramework framework, IClientState clientState,
                              ITextureProvider textures, ITextureReadbackProvider readback, IGameGui gameGui, Func<int[]?> photoSize,
                              Func<IDalamudTextureWrap?> photoTexture, Func<Segment[]?> photoSkeleton)
-        : base(Loc.T("Posegraph 构图与截图") + "###PosegraphComposition")
+        : base(Loc.Title("Posegraph 构图与截图", "PosegraphComposition"))
     {
         _config = config;
         _pi = pi;

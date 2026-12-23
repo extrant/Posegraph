@@ -53,6 +53,7 @@ public sealed class ExpressionWriter
         _applier = applier;
         _log = log;
         applier.Applied += applied => _ = FollowBodyAsync(applied);
+        applier.Moved += applied => _ = FollowBodyAsync(applied);
     }
 
     /// <summary>

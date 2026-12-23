@@ -764,7 +764,8 @@ public sealed partial class MainWindow : Window, IDisposable
     private static string FullSnapshot(string preset, RetargetParams p) => preset + System.Text.Json.JsonSerializer.Serialize(p);
 
     /// <summary>当前图有未保存的修改：保存过就和保存的比，没保存过就看是否和默认值不同。</summary>
-    private bool HasUnsavedChanges() => _savedFix is null ? HasUserCorrection() : FullSnapshot(_preset, _params) != _savedFix;
+    private bool HasUnsavedChanges() => (_savedFix is null ? HasUserCorrection() : FullSnapshot(_preset, _params) != _savedFix)
+                                         || _mergeSession && People.Any(p => p != CurrentPerson && IsUnsaved(p));
 
     /// <summary>调整页里与预设默认值不同的项数（幅度各组、手部补偿、站姿、辅助骨）。</summary>
     private int ChangedTuning()
@@ -1171,7 +1172,10 @@ public sealed partial class MainWindow : Window, IDisposable
         if (_imagePath is not { } image || _imageSha1 is not { } sha1) return;
         var folder = Directory.Exists(_config.LibraryFolder) ? _config.LibraryFolder : Library.Root;
         var root = Library.SourceRootOf(folder, _config.LibrarySources) ?? Library.Root;
-        var correction = HasUserCorrection() ? new SavedCorrection(_preset, _params.Clone(), DateTime.Now) : null;
+        // 合并会话：各人的调整按人存（跟着图片内容走，不等复制完）
+        var people = _mergeSession && HasUnsavedChanges();
+        if (people) SaveFix(sha1);
+        var correction = !_mergeSession && HasUserCorrection() ? new SavedCorrection(_preset, _params.Clone(), DateTime.Now) : null;
         _ = Run(async () =>
         {
             var r = await Task.Run(() => Library.Import([image], folder, root));
@@ -1188,7 +1192,7 @@ public sealed partial class MainWindow : Window, IDisposable
             }
             if (_imagePath == image) _imagePath = saved;
             var rel = Path.GetRelativePath(root, saved);
-            var fix = correction is not null ? Loc.T("（含 3D 修正）") : "";
+            var fix = correction is not null || people ? Loc.T("（含 3D 修正）") : "";
             SetStatus(r.Added.Count > 0 ? Loc.F("已存入图库：{0}{1}", rel, fix) : Loc.F("图库里已有这张图：{0}{1}", rel, fix), Green);
             LibraryChanged?.Invoke();
         });
@@ -1823,17 +1827,25 @@ public sealed partial class MainWindow : Window, IDisposable
     private void DrawCorrectionBar()
     {
         var sha1 = _imageSha1;
-        var saved = sha1 is not null && Library.HasCorrection(sha1);
+        var who = CurrentPerson;   // 合并会话：各人的修正分开存
+        var saved = who is not null ? who.Saved is not null : sha1 is not null && Library.HasCorrection(sha1);
         var unsaved = HasUnsavedChanges();
         bool save;
         using (ImRaii.PushColor(ImGuiCol.Text, Yellow, unsaved))
             save = IconButton("##saveFix", FontAwesomeIcon.Save,
-                              Loc.T("保存修正：把 3D 页的关节偏移和调整页的数值存进这张图，下次打开自动恢复（新图片都从默认值开始）"), sha1 is not null);
+                              Loc.T("保存修正：把 3D 页的关节偏移和调整页的数值存进这张图，下次打开自动恢复（新图片都从默认值开始）")
+                              + (who is not null ? Loc.T("\n合并模式里每个人的调整分开存，一次全部存好") : ""), sha1 is not null);
         if (save)
         {
-            Library.WriteCorrection(sha1!, new SavedCorrection(_preset, _params.Clone(), DateTime.Now));
-            _savedFix = FullSnapshot(_preset, _params);
-            SetStatus(Loc.T("已保存这张图的修正"), Green);
+            try
+            {
+                SaveFix(sha1!);
+                SetStatus(who is not null ? Loc.T("已保存每个人的修正") : Loc.T("已保存这张图的修正"), Green);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetError(Loc.F("修正没能存进图库：{0}", ex.Message));
+            }
         }
         ImGui.SameLine();
         DrawParamsUndoRedo();
@@ -1849,16 +1861,21 @@ public sealed partial class MainWindow : Window, IDisposable
         if (unsaved) UiText.Fit((saved ? Loc.T("有未保存的修改") : Loc.T("未保存")) + detail, Yellow, room);
         else UiText.Fit((saved ? Loc.T("已保存修正") : Loc.T("默认值")) + detail, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], room);
         ImGui.SameLine(ImGui.GetContentRegionMax().X - trashWidth);
-        if (IconButton("##clearFix", FontAwesomeIcon.Trash, Loc.T("删除这张图保存的修正（当前调整不变）"), saved))
+        if (IconButton("##clearFix", FontAwesomeIcon.Trash, who is not null ? Loc.T("删除这个人保存的修正（当前调整不变）") : Loc.T("删除这张图保存的修正（当前调整不变）"), saved))
             ImGui.OpenPopup("##clearFixConfirm");
         if (ImGui.BeginPopup("##clearFixConfirm"))
         {
             ImGui.TextUnformatted(Loc.T("删掉后找不回来"));
             if (ImGui.MenuItem(Loc.T("确定删除")) && saved)
             {
-                Library.DeleteCorrection(sha1!);
+                if (who is not null)
+                {
+                    who.Saved = null;
+                    SavePaint();
+                }
+                else Library.DeleteCorrection(sha1!);
                 _savedFix = null;
-                SetStatus(Loc.T("已删除这张图保存的修正"), Yellow);
+                SetStatus(who is not null ? Loc.T("已删除这个人保存的修正") : Loc.T("已删除这张图保存的修正"), Yellow);
             }
             ImGui.EndPopup();
         }
@@ -2385,6 +2402,9 @@ public sealed partial class MainWindow : Window, IDisposable
 
     // ---------------- 设置页
 
+    /// <summary>换了界面语言（各窗口的标题要跟着换）。</summary>
+    public Action? LanguageChanged { get; set; }
+
     private void DrawSettingsTab()
     {
         // 分组：常用 / 识别 / 后端 / 关于（设置和任务分开；后端的路径、端口、日志集中在一处）
@@ -2399,6 +2419,7 @@ public sealed partial class MainWindow : Window, IDisposable
                 {
                     _config.Language = key;
                     Loc.Apply(key, _clientState, _pi);
+                    LanguageChanged?.Invoke();
                     changed = true;
                 }
             ImGui.EndCombo();

@@ -76,7 +76,7 @@ public sealed class LibraryWindow : Window, IDisposable
                          ITextureProvider textures, ITextureReadbackProvider readback, IDragDropManager dragDrop, IPluginLog log,
                          Action<string> openInMain, Func<string, Task<string>> saveToBrio, Func<bool> backendOnline,
                          AuxViewsMenu auxMenu)
-        : base(Loc.T("Posegraph 图库") + "###PosegraphLibrary")
+        : base(Loc.Title("Posegraph 图库", "PosegraphLibrary"))
     {
         _config = config;
         _pi = pi;
@@ -603,7 +603,7 @@ public sealed class LibraryWindow : Window, IDisposable
             }
             // 在 3D 页保存过修正
             var sha = _library.KnownHash(path);
-            if (sha is not null && _library.HasCorrection(sha))
+            if (sha is not null && (_library.HasCorrection(sha) || _library.HasPeopleCorrection(sha)))
             {
                 var s = FontAwesomeIcon.SlidersH.ToIconString();
                 right -= ImGui.CalcTextSize(s).X;
@@ -647,7 +647,7 @@ public sealed class LibraryWindow : Window, IDisposable
             RecognitionState.Failed => Loc.F("\n识别失败：{0}", status.Error ?? ""),
             _ => StatusIcon(path).Icon is not null ? Loc.T("\n已识别（有缓存，打开不用重新识别）") : "",
         };
-        if (_library.KnownHash(path) is { } sha && _library.HasCorrection(sha)) text += Loc.T("\n有保存的修正（打开时自动恢复）");
+        if (_library.KnownHash(path) is { } sha && (_library.HasCorrection(sha) || _library.HasPeopleCorrection(sha))) text += Loc.T("\n有保存的修正（打开时自动恢复）");
         if (_library.KnownHash(path) is { } lit && _library.HasLighting(lit)) text += Loc.T("\n有保存的灯光（套姿势时一并恢复）");
         if (_library.KnownHash(path) is { } h && _library.AuxCount(h) is var aux and > 0)
             text += Loc.F("\n挂了 {0} 张辅助视角图（右键「辅助视角」管理）", aux);

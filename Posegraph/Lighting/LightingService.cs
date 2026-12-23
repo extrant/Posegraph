@@ -396,7 +396,7 @@ public sealed partial class LightingService : IDisposable
     /// <summary>把当前的灯（含逐盏改过的）存成自己的方案，并把它当成现在套着的方案：之后「恢复原样」回到存的这一份。</summary>
     public void SaveCustom(string name)
     {
-        var rig = new LightRig($"custom-{DateTime.Now:yyyyMMddHHmmss}", name, Loc.T("自己存的方案"), [.. Lights], Custom: true, Tweaks);
+        var rig = new LightRig($"custom-{DateTime.Now:yyyyMMddHHmmss}", name, Loc.T("自己存的方案"), [.. Lights], Custom: true, Tweaks, Active?.Sizing ?? 1);
         _config.LightRigs.Add(JsonSerializer.Serialize(rig));
         Active = rig;
         _original = [.. rig.Lights];
@@ -451,7 +451,8 @@ public sealed partial class LightingService : IDisposable
         GroupMembers = [.. sets.Select(set => set.Where(i => i < indices.Count).Select(i => indices[i]).Order().ToArray())];
         GroupKeys = [.. GroupMembers.Select(m => string.Join(",", m))];
         if (SelectedGroup is { } selected && selected >= GroupKeys.Count) SelectedGroup = null;
-        return [.. sets.Select(set => LightRigs.Group([.. set.Select(i => people[i])], Framing))];
+        var sizing = Active?.Sizing ?? 1;
+        return [.. sets.Select(set => LightRigs.Group([.. set.Select(i => people[i].Sized(sizing))], Framing))];
     }
 
     private bool OnScreen(Vector3 world)
@@ -491,24 +492,27 @@ public sealed partial class LightingService : IDisposable
             states.AddRange(solved);
         }
         WorldLights = world;
-        // 种类或数量变了就重建，否则原地改（避免闪）
-        if (states.Count != _spawned.Count || states.Where((s, i) => s.Kind != _spawned[i].Kind).Any())
+        // 原地改现有的灯（避免闪）：位置、种类都对得上的用原来那盏，其余拿同种类里多出来的；不够才新生成，用不上的最后去掉
+        var old = _spawned.ToList();
+        var handles = new nint[states.Count];
+        for (var i = 0; i < states.Count && i < old.Count; i++)
+            if (old[i].Kind == states[i].Kind)
+                (handles[i], old[i]) = (old[i].Handle, (0, old[i].Kind));
+        for (var i = 0; i < states.Count; i++)
+            if (handles[i] == 0 && old.FindIndex(o => o.Handle != 0 && o.Kind == states[i].Kind) is var k and >= 0)
+                (handles[i], old[k]) = (old[k].Handle, (0, old[k].Kind));
+        _spawned.Clear();
+        for (var i = 0; i < states.Count; i++)
         {
-            _lights.DestroyAll();
-            _spawned.Clear();
-            foreach (var s in states)
+            if (handles[i] != 0) _lights.Update(handles[i], states[i]);
+            else if ((handles[i] = _lights.Spawn(states[i])) == 0)
             {
-                var handle = _lights.Spawn(s);
-                if (handle == 0)
-                {
-                    Error = Loc.T("游戏没能生成灯");
-                    continue;
-                }
-                _spawned.Add((handle, s.Kind));
+                Error = Loc.T("游戏没能生成灯");
+                continue;
             }
-            return;
+            _spawned.Add((handles[i], states[i].Kind));
         }
-        for (var i = 0; i < states.Count; i++) _lights.Update(_spawned[i].Handle, states[i]);
+        foreach (var o in old.Where(o => o.Handle != 0)) _lights.Destroy(o.Handle);
     }
 
     private void OnUpdate(IFramework framework)
@@ -692,12 +696,14 @@ public sealed partial class LightingService : IDisposable
                                                          .Select(b => (World(bones[b.Parent]), World(bones[b.Child])))];
         // 脚：脚踝、脚尖里最低的那个（站着、坐着、躺着都是离地最近的一点）
         var feet = FeetBones.Where(bones.ContainsKey).Select(b => World(bones[b])).OrderBy(p => p.Y).Cast<Vector3?>().FirstOrDefault();
+        var world = bones.ToDictionary(b => b.Key, b => World(b.Value));
         var subject = new Subject(face, forward, up, Math.Clamp(eyeHeight / 1.58f, 0.4f, 1.5f))
         {
             Pelvis = bones.TryGetValue("j_kosi", out var pelvis) ? World(pelvis) : null,
             Feet = feet,
+            Body = Lighting.Subject.BodySize(world),
         };
-        return new Person(subject, id.Index, position, rotation, body, bones.ToDictionary(b => b.Key, b => World(b.Value)));
+        return new Person(subject, id.Index, position, rotation, body, world);
     }
 
     private static readonly string[] FeetBones = ["j_asi_d_l", "j_asi_d_r", "j_asi_e_l", "j_asi_e_r"];
