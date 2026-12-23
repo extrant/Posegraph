@@ -5,6 +5,44 @@
   },
   "entries": [
     {
+      "version": "0.10.1",
+      "date": "2026-12-23",
+      "title": {
+        "zh": "显存 1.7GB 就能用显卡识别，加载更快、更省内存，并修正合并模式、灯光和时间轴",
+        "en": "GPU recognition from 1.7 GB of VRAM, faster loading, fixes"
+      },
+      "items": {
+        "zh": [
+          "降低识别的配置要求：NVIDIA 显卡有约 1.7GB 空闲显存就能用显卡识别（原来要 3GB），不够放下整个模型时自动分块使用；AMD 仍需约 3GB",
+          "加载模型更快、占用内存减半（6.0GB 降到 2.9GB）；CPU 识别更快：Ryzen 7000 以后等支持半精度指令的 CPU 上，单人每张从约 6 秒降到约 3 秒，只有 AVX2 的老 CPU 变化不大",
+          "手被挡住或不在画面里时，「提示」页和状态栏会说明哪只手的位置是猜的",
+          "找人方式选「插画」时，真人双人照也能找到第二个人；只做过自动初稿的双人图，重新打开不用再识别",
+          "合并模式里每个人的调整分开存，点一次「保存修正」全部存好，不会再套到别人身上；删除图里存的灯光要先确认",
+          "灯光不再因为坐下、躺下变得过近过亮；换灯光方案时沿用同种类的灯，不再全部重建。以前存过的灯光保持原样",
+          "时间轴修正遇到缺人、缺脸的空档，重算能接上，补间不再绕远路反转；播放片段的第一帧不再偏头",
+          "用编辑器转头后，套好的表情跟着头走",
+          "界面缩放不是 100% 时，图标按钮不再过大、「去掉叠加图」不再被裁掉；切换语言后窗口标题马上跟着换",
+          "一键更新后端时逐个核对文件，被改过或不完整就不装；本地端口拒绝网页发来的请求",
+          "安装脚本：换显卡类型时下载失败会换回旧环境",
+          "这次后端也要更新，模型不用重新下载"
+        ],
+        "en": [
+          "Lower requirements for recognition: NVIDIA cards need only about 1.7 GB of free VRAM (was 3 GB); when the whole model doesn't fit, it runs on the GPU in parts. AMD still needs about 3 GB",
+          "The model loads faster with half the memory (6.0 GB down to 2.9 GB). CPU recognition is faster: on CPUs with half-precision instructions, such as Ryzen 7000 and later, one person takes about 3 s instead of 6 s; older AVX2-only CPUs change little",
+          "When a hand is hidden or out of the picture, the Hints tab and the status bar say which hand is a guess",
+          "With person detection set to \"Illustration\", the second person in real two-person photos is found too; two-person images that only had an automatic draft reopen without recognizing again",
+          "In merge mode each person's adjustments are saved separately, and one \"Save corrections\" stores them all, so they no longer end up on someone else; deleting the lighting saved with an image asks first",
+          "Lights no longer move too close and get too bright when the character sits or lies down; switching lighting setups reuses lights of the same kind instead of rebuilding them all. Lighting you saved before stays as it was",
+          "Timeline corrections: recalculating across gaps with a missing person or face now connects, and in-between frames no longer flip the long way round; the first frame of a clip no longer has the head turned off",
+          "After turning the head in the editor, an applied expression follows it",
+          "With UI scaling other than 100%, icon buttons are no longer too large and \"Remove overlay\" is no longer cut off; window titles change right away when you switch languages",
+          "The one-click backend update checks every file and refuses modified or incomplete ones; the local ports reject requests coming from web pages",
+          "Installer: if a download fails while switching GPU type, the old environment is put back",
+          "The backend needs updating this time; the models don't need downloading again"
+        ]
+      }
+    },
+    {
       "version": "0.10.0",
       "date": "2026-12-22",
       "title": {
