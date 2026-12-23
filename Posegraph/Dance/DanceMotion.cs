@@ -69,9 +69,14 @@ public sealed class DanceMotion
             roots[k] = person == 0 ? clip.RootAt(t) : Vector4.Zero;
         }
 
-        // 走位：从这段的第 0 帧算起
+        // 走位：从这段的第 0 帧算起。那一帧可能已经转过身，转向归零时位移也要跟着转回来，不然会往别的方向走
         var r0 = roots[0];
-        for (var k = 0; k < n; k++) roots[k] -= new Vector4(r0.X, 0, r0.Z, r0.W);
+        var back = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -r0.W);
+        for (var k = 0; k < n; k++)
+        {
+            var move = Vector3.Transform(new Vector3(roots[k].X - r0.X, 0, roots[k].Z - r0.Z), back);
+            roots[k] = new Vector4(move.X, roots[k].Y, move.Z, roots[k].W - r0.W);
+        }
         if (rootMode == RootMode.InPlace)
             for (var k = 0; k < n; k++) roots[k] = new Vector4(0, 0, 0, roots[k].W);
         else if (rootMode == RootMode.Drift)

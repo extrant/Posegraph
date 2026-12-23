@@ -693,6 +693,7 @@ public sealed partial class MainWindow : Window, IDisposable
                               ? Loc.T("已从识别缓存读取")
                               : Loc.F("识别完成（{0} {1:0.0} 秒）", DeviceLabel(info.Device), info.InferenceMs / 1000f))
                           + (fix is not null ? Loc.T("，已恢复保存的修正") : "") + aux
+                          + (info.Outdated ? Loc.T("；这是旧版识别的，点工具栏的「重新识别」手腕会更准") : "")
                           + (InLibrary ? "" : Loc.T("；未存入图库（工具栏的文件夹 + 按钮可存入）")) + (note ?? ""), Green);
                 RequestRetarget(_config.PushAfterRecognize);
                 // 合并模式：这张图涂过人就读回来（合并页开着时从识别缓存恢复多人结果）；没涂过时顺带找人提示。
@@ -2368,7 +2369,7 @@ public sealed partial class MainWindow : Window, IDisposable
         StatusIcon(w.Level == "note" ? FontAwesomeIcon.InfoCircle : FontAwesomeIcon.ExclamationTriangle, color,
                    kind == "tilt" ? Loc.T("整个人的朝向") : JointLabel(w.Bone));
         ImGui.TextWrapped(w.Message);
-        if (kind == "hidden")
+        if (kind is "hidden" or "hand")
         {
             ItemTip(Loc.T("点击在 3D 页查看这个关节"));
             if (ImGui.IsItemClicked())
@@ -2394,7 +2395,7 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         if (_hintedFor == (sessionId, person)) return;
         _hintedFor = (sessionId, person);
-        var n = result.Warnings.Count(w => w.Kind is "hidden" or "tilt");
+        var n = result.Warnings.Count(w => w.Kind is "hidden" or "hand" or "tilt");
         if (n > 0 && _statusColor != Red) SetStatus(_statusText + Loc.F("；有 {0} 处可能不准，看「提示」页", n), Yellow);
     }
 

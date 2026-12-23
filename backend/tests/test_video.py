@@ -160,6 +160,46 @@ class SmoothTest(unittest.TestCase):
             self.assertAlmostEqual(np.linalg.norm(c["up"]), 1, places=6)
 
 
+class PartialRebuildTest(unittest.TestCase):
+    """只重算一段：缺人、缺脸的空档跨过这一段时，也要和整段重算一样。"""
+    N = 120
+
+    def build(self, no_body=(), no_face=(), **kw):
+        n = self.N
+        raw = SimpleNamespace(times=[k / 30 for k in range(n)], humans=[None], upright=[[0, 0, 0, 1]] * n, fps=30, image_size=(64, 48), start=0,
+                              faces=[[None if k in no_face else k for k in range(n)]])
+        raw.human = lambda p, k: None if k in no_body else {"k": k}
+
+        def retarget(human, size, person, upright, edits=None):
+            k = human["k"]
+            q = R.from_rotvec([0, np.radians(2.5 * k), 0]).as_quat() * (-1 if k % 2 else 1)   # 符号来回翻，转动本身是连续的
+            return SimpleNamespace(bones={"j_kosi": (np.array([0, 1, .01 * k]), q, np.ones(3)), "j_kao": (np.array([0, 1.6, .01 * k]), q, np.ones(3))})
+
+        face = video.FaceHooks(None, lambda p, k: (np.array([[.001 * k, 0, 0]]), np.array([[0, 0, 0, 1.0]]), np.ones(1)),
+                               lambda p, t, q, s, head: {"j_f_test": (np.asarray(head[0]) + t[0], q[0], s[0])})
+        spec = [video.PersonSpec([0, 0, 1, 1], "c0101", params=SimpleNamespace(face=True))]
+        cam = lambda human, rt: {"position": [0, 1, 3], "forward": [0, 0, -1], "up": [0, 1, 0], "fovY": 40.0}
+        return video.build_clip(raw, spec, 0.3, retarget, cam, face, **kw)["people"][0]
+
+    def test_gaps_crossing_the_range(self):
+        for no_body, no_face in ((range(0), range(0)), (range(60, 70), range(0)), (range(40, 90), range(0)), (range(0), range(30, 100)),
+                                 (range(0), [k for k in range(self.N) if k != 5]), (range(40, 90), range(30, 95))):
+            with self.subTest(no_body=no_body, no_face=len(no_face)):
+                whole = self.build(set(no_body), set(no_face))
+                part = self.build(set(no_body), set(no_face), frame_range=(55, 75))
+                self.assertEqual(part["bones"], whole["bones"])
+                a = np.array(part["frames"]).reshape(21, -1, 10)
+                b = np.array(whole["frames"])[55:76].reshape(21, -1, 10)
+                np.testing.assert_allclose(a[..., :3], b[..., :3], atol=1e-5)
+                np.testing.assert_allclose(np.abs(np.sum(a[..., 3:7] * b[..., 3:7], -1)), 1, atol=1e-5)
+
+    def test_missing_frames_turn_the_short_way(self):
+        frames = np.array(self.build(set(range(60, 70)))["frames"]).reshape(self.N, -1, 10)
+        for k in range(10, 110):
+            off = R.from_quat(frames[k, 0, 3:7]) * R.from_rotvec([0, np.radians(2.5 * k), 0]).inv()
+            self.assertLess(np.degrees(off.magnitude()), 1)
+
+
 class FrameWriterTest(unittest.TestCase):
     def test_music_added_from_sibling_audio(self):
         import wave

@@ -185,6 +185,7 @@ def distance_ratios(meshes: list[np.ndarray], masks: np.ndarray, photo: PhotoDep
 
 LIMBS = ("l_arm", "r_arm", "l_leg", "r_leg")
 SEEN, HIDDEN, OUT_OF_FRAME = 0.0, 1.0, 2.0
+HANDS = ("l_hand", "r_hand")   # 跟在四条肢体后面：胳膊看得见、手看不见（叉腰藏在背后、伸出画面），手的位置是猜的
 HIDDEN_SHARE = 0.7          # 小臂和手（小腿和脚）各有这么多面积看不见，才算这条肢体是猜的：手脚看得见时，中间挡住一截也估得准
 HIDDEN_IN_FRONT = (0.15, 0.06)   # 照片在这里比识别的网格近这么多（米；或距离的这个比例，取大的）：前面有别的东西，或者网格
                                  # 埋进了地面 / 别人身体里。照片深度的尺度有百分之几的误差，人越远差得越多
@@ -252,10 +253,12 @@ def _unseen(part: np.ndarray, body: np.ndarray, photo_z: np.ndarray, in_frame: n
 def unseen_limbs(meshes: list[np.ndarray], joints: list[np.ndarray], rest_meshes: list[np.ndarray], rest_joints: list[np.ndarray],
                  names: list[str], photo: PhotoDepth, scale: float, faces: np.ndarray, size) -> list[np.ndarray]:
     """
-    每个人四条肢体（LIMBS 的顺序）在照片里看不看得见：SEEN / HIDDEN（被自己、别人或东西挡住）/ OUT_OF_FRAME。
+    每个人四条肢体（LIMBS 的顺序）、两只手（HANDS）在照片里看不看得见：SEEN / HIDDEN（被自己、别人或东西挡住）/ OUT_OF_FRAME。
+    整条胳膊已经算看不见时，手不再单独算。
     看不见的肢体识别模型只会按常见姿势猜，给用户提示用，不改姿势。
     meshes / joints：相机系（已加 cam_t）；size：photo 的 (宽, 高)；scale：照片深度 → 网格尺度。
     2026-12-22 用 47 张测试图（63 个人）核对：标出 21 条，1 条明显标错（倒立、两腿交叠）。
+    2026-12-23 加上手：另外标出 14 只，抽查 7 张图没有标错；手插在裤腰里、识别放到了身体前面的认不出来（盲评 184 题）。
     """
     import cv2
 
@@ -278,7 +281,7 @@ def unseen_limbs(meshes: list[np.ndarray], joints: list[np.ndarray], rest_meshes
         seg = _vertex_segments(rv, rj, names)[faces]
         trunk, middle = j[names.index("c_neck")] - j[names.index("root")], (j[names.index("c_neck")] + j[names.index("root")]) / 2
         steep = abs(trunk @ middle) / (np.linalg.norm(trunk) * np.linalg.norm(middle) + 1e-9) > np.sin(np.radians(STEEP_VIEW_DEG))
-        state = []
+        state, hands = [], []
         for limb in LIMBS:
             side, kind = limb.split("_")
             parts = []
@@ -288,7 +291,10 @@ def unseen_limbs(meshes: list[np.ndarray], joints: list[np.ndarray], rest_meshes
                 parts.append(_unseen(mesh_depth(v, faces[mine], focal, canvas), body, photo_z, in_frame, _EDGE[part], bool(steep and kind == "leg")))
             state.append(OUT_OF_FRAME if all(p[0] >= 0.5 for p in parts) else
                          HIDDEN if all(p[1] >= HIDDEN_SHARE for p in parts) else SEEN)
-        out.append(np.array(state, np.float32))
+            if kind == "arm":
+                out_share, unseen = parts[1]
+                hands.append(SEEN if state[-1] != SEEN else OUT_OF_FRAME if out_share >= 0.5 else HIDDEN if unseen >= HIDDEN_SHARE else SEEN)
+        out.append(np.array(state + hands, np.float32))
     return out
 
 

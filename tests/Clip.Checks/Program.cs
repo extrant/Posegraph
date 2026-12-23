@@ -90,6 +90,21 @@ try
     File.WriteAllText(At("舞 猫魅 女.pgclip"), "坏文件");
     Check(Clip.SaveRebuilt(Result("c0801", 5), man, null) == At("舞 猫魅 女 (2).pgclip") && File.ReadAllText(At("舞 猫魅 女.pgclip")) == "坏文件",
           "同名文件读不了：不碰它");
+    // 舞蹈走位（DanceMotion）：片段里先转身再往自己的前面走。从转过身的那一刻截取，烘焙出来也要往前走
+    Fresh("舞蹈");
+    foreach (var deg in new[] { 0, 90, 180, -120 })
+    {
+        var yaw = deg * Math.PI / 180;
+        var json = JsonNode.Parse(Result("c0101", 0))!.AsObject();
+        json["fps"] = 30;
+        json["times"] = new JsonArray(Enumerable.Range(0, 31).Select(k => (JsonNode)(k / 30.0)).ToArray());
+        json["people"]![0]!["frames"] = new JsonArray(Enumerable.Range(0, 31).Select(_ => (JsonNode)new JsonArray(0, 1, 0, 0, 0, 0, 1, 1, 1, 1)).ToArray());
+        json["root"] = new JsonArray(Enumerable.Range(0, 31).Select(k => (JsonNode)new JsonArray(5 + Math.Sin(yaw) * k / 30, 0, -3 + Math.Cos(yaw) * k / 30, yaw)).ToArray());
+        json["meta"] = new JsonObject { ["name"] = "舞" };
+        File.WriteAllText(At($"{deg}.pgclip"), json.ToJsonString());
+        var last = Posegraph.Dance.DanceMotion.FromClip(Clip.Load(At($"{deg}.pgclip")), 0, 0, 1, Posegraph.Dance.RootMode.Keep, 0).Frames[^1][0].Translation;
+        Check((last - new System.Numerics.Vector3(0, 1, 1)).Length() < 0.01f, $"起点已经转过身 {deg}°：还是往前走 1 米（{last.X:0.00}, {last.Z:0.00}）");
+    }
     Check(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories).Length == 0, "没有留下临时文件");
 }
 finally { Directory.Delete(root, true); }

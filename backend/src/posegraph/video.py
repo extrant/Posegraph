@@ -478,6 +478,17 @@ def fill_gaps(values: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return flat.reshape(values.shape)
 
 
+def align_signs(q: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """补空帧之前：有值的四元数逐个翻符号对齐到前一个有值的（q 和 -q 是同一个转动，符号相反时线性插值会经过零，中间几帧转到别处去）。"""
+    q = np.array(q, dtype=np.float64, copy=True)
+    last = None
+    for t in np.flatnonzero(valid):
+        if last is not None:
+            q[t] = np.where(np.sum(q[t] * q[last], axis=-1, keepdims=True) < 0, -q[t], q[t])
+        last = t
+    return q
+
+
 def smooth(values: np.ndarray, sigma: float) -> np.ndarray:
     """沿时间（第 0 维）做高斯平滑，两头按边缘值延长（不会往 0 拉）。"""
     values = np.asarray(values, dtype=np.float64)
@@ -508,6 +519,8 @@ def smooth_frames(frames: np.ndarray, valid: np.ndarray, sigma: float, names: li
     给了骨骼名和种族时骨长不变：只平滑相对父骨骼的旋转和局部偏移，位置按正向运动学从根骨骼重新算
     （位置、旋转各自平滑时，快速转动处骨段会「抄近路」缩短：2026-11-08 实测一段舞蹈前臂 26 → 11.5 cm、手腕到指根 9.4 → 3.5 cm）。
     不在身体骨架里的骨骼（脸）挂在头上算；找不到父骨骼的按根骨骼处理（位置、朝向直接平滑）。"""
+    frames = np.array(frames, dtype=np.float64, copy=True)
+    frames[:, :, 3:7] = align_signs(frames[:, :, 3:7], valid)
     filled = fill_gaps(frames, valid)
     for t in np.flatnonzero(~valid):   # 插值出来的四元数归一化
         filled[t, :, 3:7] /= np.linalg.norm(filled[t, :, 3:7], axis=-1, keepdims=True).clip(1e-9)
@@ -896,7 +909,8 @@ def build_clip(raw: Raw, people: list[PersonSpec], smooth_amount: float, retarge
     """4~6 步：逐帧重定向、镜头、表情，时间平滑，出片段。people 的种族 / 骨长 / 参数可以和识别时不同（换种族重算）。
     geometry_of 给了时另出主角的走位和三条镜头轨道（motion.world_tracks）。people 带时间轴修正（edits）时，
     每帧按 edits.at 插值后交给 retarget(…, edits=…)。
-    frame_range=(a, b)：只重算第 a~b 帧的骨骼（改了时间轴修正后用），前后多算平滑核那么宽，结果和整段重算一样；
+    frame_range=(a, b)：只重算第 a~b 帧的骨骼（改了时间轴修正后用），前后多算平滑核那么宽（那里正好缺人、缺脸时再往外
+    找到最近的有值帧，补帧才和整段一样），结果和整段重算一样；
     返回 {"range": [a, b], "people": [{"bones", "frames"}]}，镜头、走位不算。"""
     from . import edits as edit_keys
 
@@ -915,13 +929,26 @@ def build_clip(raw: Raw, people: list[PersonSpec], smooth_amount: float, retarge
     person_geos: list[list] = [[None] * n for _ in range(count)]   # 每个人每帧的几何（多人站位用）
     sigma = float(np.clip(smooth_amount, 0, 1)) * 0.12 * raw.fps   # 最多 0.12 秒的高斯
     window = range(n)
+    body_at = face_at = [set(range(n))] * count   # 每个人要算身体 / 表情的帧
     if frame_range is not None:
         first, last = max(0, frame_range[0]), min(n - 1, frame_range[1])
         margin = len(_gaussian(max(sigma, FACE_MIN_SIGMA_SECONDS * raw.fps))) // 2 + 1
-        window = range(max(0, first - margin), min(n, last + margin + 1))
+        core = range(max(0, first - margin), min(n, last + margin + 1))
+        body_at = [set(core) | _nearest(core, n, lambda k: raw.human(p, k) is not None) for p in range(count)]
+        face_at = [set() for _ in range(count)]
+        for p in (p for p in range(count) if want_face[p]):
+            for k in {core.start, *(body_at[p] - set(core))}:   # 表情挂在有人的帧上，往外找到的那几帧周围也要算
+                near = core if k == core.start else range(max(0, k - margin), min(n, k + margin + 1))
+                face_at[p] |= set(near) | _nearest(near, n, lambda k: raw.faces[p][k] is not None)
+        needed = set().union(*body_at, *face_at)
+        window = range(min(needed), max(needed) + 1)
     for k in window:
         check()
         for p in range(count):
+            if frame_range is not None and k in face_at[p] and raw.faces[p][k] is not None:
+                face_locals[p][k] = face.solve(p, raw.faces[p][k])
+            if k not in body_at[p]:
+                continue
             human = raw.human(p, k)
             if human is None:
                 continue
@@ -940,8 +967,6 @@ def build_clip(raw: Raw, people: list[PersonSpec], smooth_amount: float, retarge
                     frames[p][k, b] = np.r_[pos, q, sc]
             valid_frames[p, k] = True
             if frame_range is not None:
-                if want_face[p] and raw.faces[p][k] is not None:
-                    face_locals[p][k] = face.solve(p, raw.faces[p][k])
                 continue
             if p == 0:
                 cams[k] = camera_local(human, rt)
@@ -1014,6 +1039,15 @@ def build_clip(raw: Raw, people: list[PersonSpec], smooth_amount: float, retarge
     return result
 
 
+def _nearest(core: range, n: int, has: Callable[[int], bool]) -> set[int]:
+    """core 的首尾帧没有值时，往外最近的有值帧（补空帧要用到；没有就不用）。"""
+    out: set[int] = set()
+    for edge, outside in ((core.start, range(core.start - 1, -1, -1)), (core.stop - 1, range(core.stop, n))):
+        if not has(edge) and (k := next((k for k in outside if has(k)), None)) is not None:
+            out.add(k)
+    return out
+
+
 def _clip_window(raw: Raw, people: list[PersonSpec], face: FaceHooks | None, names: list, frames: list, valid: np.ndarray,
                  face_locals: list, want_face: list[bool], sigma: float, window: range, keep: tuple[int, int]) -> dict:
     """build_clip 只算一段时：在窗口里挂表情、平滑，只交回第 keep 段的帧。"""
@@ -1044,7 +1078,7 @@ def _add_face(face: FaceHooks | None, person: int, locals_: list[tuple | None], 
     t = np.stack([x[0] if x is not None else np.zeros_like(first[0]) for x in locals_])
     q = np.stack([x[1] if x is not None else np.tile([0.0, 0.0, 0.0, 1.0], (len(first[1]), 1)) for x in locals_])
     t = smooth(fill_gaps(t, have), sigma)
-    q = fill_gaps(q, have)
+    q = fill_gaps(align_signs(q, have), have)
     q /= np.linalg.norm(q, axis=-1, keepdims=True).clip(1e-9)
     q = smooth_quats(q, sigma)
     kao = names.index("j_kao")

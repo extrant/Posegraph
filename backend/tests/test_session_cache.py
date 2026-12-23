@@ -198,7 +198,7 @@ class BatchSessionApiTests(unittest.TestCase):
                     patch.object(service.tuning, "check", return_value=([], {})), \
                     patch.object(service.tuning, "hints", return_value=[]), \
                     patch.object(service, "to_brio_pose_json", return_value="{}"):
-                response = self.client.post(f"/sessions/{ids[0]}/retarget", json={"overlay": False, "stick": False})
+                response = self.client.post(f"/sessions/{ids[0]}/retarget", json={"overlay": False, "stick": False, "params": {"face_head": 0}})
                 self.assertEqual(response.status_code, 200, response.text)
                 np.testing.assert_array_equal(run.call_args.args[0]["joint_coords"], np.ones((4, 3)))
             self.assertEqual(len(calls), 12)

@@ -111,6 +111,10 @@ internal static class Checks
             people = New("各人").Lib;
             Check(people.ReadPeople(sha) is { People: [null, { } second] } && second.Params.RootOffset[0] == 2 && people.HasPeopleCorrection(sha), "第 2 个人的修正存在第 2 格");
             Check(people.ReadCorrection(sha)?.Params.RootOffset[0] == 9, "单人模式那份没被动过");
+            people.WritePeople(sha, new SavedPeople([null, Fix(2)], new SavedRecognition("ABC123-m1", [1])));
+            Check(New("各人").Lib.ReadPeople(sha) is { Recognized: { Key: "ABC123-m1", Layers: [1] } }, "识别结果在哪份缓存、对应哪个图层，重开后还在");
+            File.WriteAllText(Directory.GetFiles(root, sha + ".people.json", SearchOption.AllDirectories).Single(), "{\"People\":[null]}");
+            Check(New("各人").Lib.ReadPeople(sha) is { People: [null], Recognized: null }, "以前的版本存的（没有这一项）照样能读");
             people.WritePaint(sha, [1, 2, 3]);
             people.DeletePaint(sha);
             Check(people.ReadPeople(sha) is null && !people.HasPeopleCorrection(sha) && people.HasCorrection(sha), "涂抹删掉：各人的修正跟着删，单人模式的留着");

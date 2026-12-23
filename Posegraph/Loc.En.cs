@@ -419,6 +419,7 @@ public static partial class Loc
         ["{0} 保存失败：{1}"] = "Failed to save {0}: {1}",
         ["已存到 Brio 姿势库 {0} 个（{1}）。在 Brio 里载入时记得勾上「位置」"] = "Saved {0} pose(s) to the Brio pose library ({1}). Tick Position when loading in Brio",
         ["读取识别缓存…"] = "Reading the recognition cache…",
+        ["；这是旧版识别的，点工具栏的「重新识别」手腕会更准"] = "; recognized by an older version, recognize it again from the toolbar for better wrists",
         ["已从识别缓存读取"] = "Loaded from the recognition cache",
         ["会话已失效且没有识别缓存，请重新识别"] = "The session expired and there is no recognition cache; please recognize again",
         ["已存到 Brio 姿势库：{0}。在 Brio 里载入时记得勾上「位置」"] = "Saved to the Brio pose library: {0}. Tick Position when loading in Brio",

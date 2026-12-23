@@ -85,6 +85,40 @@ class UnseenLimbTests(unittest.TestCase):
         self.assertEqual({got["l_arm"], got["r_arm"]}, {depth.SEEN})
 
 
+class UnseenHandTests(unittest.TestCase):
+    def hands(self, edit=None, shift=(0, 0)):
+        mesh = TO_CAM(V, shift)
+        z = depth.mesh_depth(mesh, F, FOCAL, SIZE)
+        z = np.where(np.isfinite(z), z, 6.0)
+        if edit:
+            edit(z, mesh)
+        photo = depth.PhotoDepth(FOCAL, z / 1.7, None, np.ones_like(z, bool))
+        out = depth.unseen_limbs([mesh], [TO_CAM(REST, shift)], [V], [REST], NAMES, photo, 1.7, F, SIZE)[0]
+        self.assertEqual(len(out), len(depth.LIMBS) + len(depth.HANDS))
+        return out
+
+    def test_hand_behind_something_while_the_arm_is_seen(self):
+        self.assertEqual(self.hands()[4:].tolist(), [depth.SEEN, depth.SEEN])
+        def box(z, mesh):   # 只挡住右手
+            z[pixels(mesh, ("r_middle1", "r_middle3", "r_index3", "r_pinky3"), 12)] = 2.0
+        out = self.hands(box)
+        self.assertEqual(out[:4].tolist(), [depth.SEEN] * 4)
+        self.assertEqual(out[4:].tolist(), [depth.SEEN, depth.HIDDEN])
+
+    def test_hint_text_and_old_caches(self):
+        human = {"joint_coords": REST * [1, -1, -1], "cam_t": np.array([0, 0, 3.0]), "focal_length": 2000.0}
+        def kinds(limbs):
+            return [(h["kind"], h["message"]) for h in tuning.hints({**human, "limbs": np.array(limbs)}, Pose(0), tuning.RetargetParams())
+                    if h["kind"] != "tilt"]
+        self.assertEqual(kinds([0, 0, 0, 0]), [])            # 0.10.0 的缓存：没有手
+        self.assertEqual(kinds([0, 0, 0, 0, 0, 0]), [])
+        (kind, text), = kinds([0, 0, 0, 0, 0, 1])
+        self.assertEqual(kind, "hand")
+        self.assertIn("右手", text)
+        (_, text), = kinds([0, 0, 0, 0, 2, 1])
+        self.assertIn("两只手", text)
+
+
 class Pose:   # tuning.hints 只用到这几个字段
     def __init__(self, lean, upright=None):
         up = R.from_euler("x", lean, degrees=True).apply([0, 0.5, 0])

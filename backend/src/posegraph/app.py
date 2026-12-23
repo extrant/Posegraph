@@ -333,7 +333,7 @@ async def create_session(request: Request, name: str = "image", hold: bool = Fal
                        "keypoints_2d": h.keypoints_2d, "focal_length": h.focal_length, "cam_t": h.cam_t,
                        "bbox": h.bbox, "image_size": np.array(result.image_size),
                        "vertices": h.extra["vertices"], "rest_vertices": h.extra["rest_vertices"],
-                       "focal_source": focal_source,
+                       "focal_source": focal_source, "made_by": __version__,
                        **{k: h.extra[k] for k in ("floor", "limbs") if k in h.extra}})
     humans = await run_in_threadpool(_refine_hands, rgb, humans)
     session = await run_in_threadpool(_add_session, name, result.image_size, _preview_png(rgb), humans, result.timings_ms["inference"])
@@ -487,7 +487,9 @@ async def session_archive_restore(request: Request, name: str | None = None) -> 
     if not a["humans"]:
         raise HTTPException(400, tr("识别缓存无法读取：{error}", error="humans"))
     session = await run_in_threadpool(_add_session, name or a["name"], a["image_size"], a["preview_png"], a["humans"], a["inference_ms"])
-    return _session_info(session, None)
+    first = a["humans"][0]   # 0.10.0 起手腕、肩部、俯拍扶正都改过；那一版的缓存没写版本，认「limbs」（开了深度辅助时才有）
+    outdated = "made_by" not in first and "limbs" not in first and _use_depth and depth.available()
+    return {**_session_info(session, None), "outdated": outdated}
 
 
 @app.delete("/sessions/{sid}")

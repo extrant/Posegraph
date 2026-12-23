@@ -36,7 +36,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>一张图上涂的人：Doc 的第 k 个图层是 People[k]。</summary>
-    private sealed record PaintState(string Path, string Sha1, MaskDocument Doc, List<MergePerson> People);
+    private sealed record PaintState(string Path, string Sha1, MaskDocument Doc, List<MergePerson> People)
+    {
+        /// <summary>这份涂抹（Version 那一版）的识别结果在哪份缓存里；Version 对不上说明之后又改过。</summary>
+        public (SavedRecognition Result, int Version)? Recognized { get; set; }
+    }
 
     // 编号颜色：图层、框、列表里的编号用同一种颜色
     private static readonly Vector4[] PersonColors =
@@ -139,7 +143,8 @@ public sealed partial class MainWindow
     private void WritePeople(PaintState paint)
     {
         for (var i = 0; i < paint.People.Count; i++) paint.People[i].Slot = i;
-        Library.WritePeople(paint.Sha1, new SavedPeople([.. paint.People.Select(p => p.Saved)]));
+        var recognized = paint.Recognized is { } r && r.Version == paint.Doc.Version ? r.Result : null;
+        Library.WritePeople(paint.Sha1, new SavedPeople([.. paint.People.Select(p => p.Saved)], recognized));
     }
 
     /// <summary>会话里的第 human 个人在列表里的编号（从 1 开始）；不是合并会话时为 human + 1。</summary>
@@ -176,11 +181,14 @@ public sealed partial class MainWindow
                     var people = previous is not null && previous.Sha1 == sha1 && previous.People.Count == doc.Count
                         ? previous.People
                         : LoadPeople(sha1, doc.Count);
-                    _paint = new PaintState(path, sha1, doc, people);
+                    var paint = new PaintState(path, sha1, doc, people);
+                    if (Library.ReadPeople(sha1)?.Recognized is { } done && done.Layers.All(k => k >= 0 && k < doc.Count))
+                        paint.Recognized = (done, doc.Version);
+                    _paint = paint;
                     if (_config.SplitMerge && doc.Count > 0)
                     {
                         _mergeActive = true;
-                        _paintActions.Enqueue(() => RecognizePeople(cacheOnly: true));
+                        _paintActions.Enqueue(ReopenPeople);
                     }
                     return;
                 }
@@ -295,6 +303,47 @@ public sealed partial class MainWindow
         Recognize(_paint!, chosen, boxes, doc.ToData(chosen), doc.Version, cacheOnly);
     }
 
+    /// <summary>重新打开涂过人的图：上次识别的结果还在缓存里就直接用（不跑模型）；没记过是哪份缓存的，按涂抹去找。</summary>
+    private void ReopenPeople()
+    {
+        if (_paint is not { Recognized: { } last } paint || last.Version != paint.Doc.Version)
+        {
+            RecognizePeople(cacheOnly: true);
+            return;
+        }
+        if (_session is null || _recognizing || !BackendOnline) return;
+        _recognizing = true;
+        _ = Task.Run(async () =>
+        {
+            var found = false;
+            try
+            {
+                var layers = last.Result.Layers.ToList();
+                if (await Recognition.RestoreAsync(last.Result.Key, Path.GetFileNameWithoutExtension(paint.Path)) is not { } info) return;
+                if (info.Humans.Length != layers.Count || _paint != paint)
+                {
+                    _ = _client.DeleteSessionAsync(info.SessionId).ContinueWith(_ => { });
+                    return;
+                }
+                for (var k = 0; k < paint.People.Count; k++)
+                    if (!layers.Contains(k)) paint.People[k].Checked = false;   // 上次没识别的人，不算「改过要重新识别」
+                AdoptMergeSession(paint, layers, info, last.Result.Key, paint.Sha1);
+                _recognizedVersion = last.Version;
+                found = true;
+                SetStatus(Loc.F("已从识别缓存读取 {0} 个人", layers.Count), Green);
+            }
+            catch (Exception ex)
+            {
+                Recognition.Log?.Invoke($"[合并] 恢复上次的多人识别失败：{paint.Path}", ex);   // 缓存坏了：按涂抹再找一次，没有就等用户点识别
+            }
+            finally
+            {
+                _recognizing = false;
+                if (!found && _paint == paint) _paintActions.Enqueue(() => RecognizePeople(cacheOnly: true));
+            }
+        });
+    }
+
     private void Recognize(PaintState paint, List<int> chosen, List<float[]> boxes, MaskData? masks, int version, bool cacheOnly)
     {
         var path = paint.Path;
@@ -312,6 +361,7 @@ public sealed partial class MainWindow
                 var (info, key, sha1) = opened;
                 AdoptMergeSession(paint, chosen, info, key, sha1);
                 _recognizedVersion = version;
+                paint.Recognized = (new SavedRecognition(key, [.. chosen]), version);
                 SavePaint();
                 SetStatus(info.Device is null
                     ? Loc.F("已从识别缓存读取 {0} 个人", chosen.Count)
@@ -388,6 +438,7 @@ public sealed partial class MainWindow
                 var chosen = Enumerable.Range(0, people.Count).ToList();
                 AdoptMergeSession(paint, chosen, info, key, sha1);
                 _recognizedVersion = paint.Doc.Version;
+                paint.Recognized = (new SavedRecognition(key, [.. chosen]), paint.Doc.Version);
                 SavePaint();
                 if (MaskEditor is { } editor) editor.IsOpen = true;
                 SetStatus(Loc.F("自动初稿：找到 {0} 个人并识别好了。涂抹是识别结果投影的样子，错的地方改好后再点「识别」", people.Count), Green);

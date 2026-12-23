@@ -3,7 +3,7 @@
 两个 ONNX 模型，用 onnxruntime 在 CPU 上跑（几十到一两百毫秒，不占显存）：
 - photo：Ultralytics YOLO11m（COCO 第 0 类 person）。真人照片准，插画常漏检
 - anime：deepghs/anime_person_detection v1.3_s（单类 person）。插画准，但会把照片里的狗、器材当成人
-kind=auto 先用 photo，一个人都没找到再用 anime。两个模型输出格式相同：(1, 4 + 类别数, 8400)，前 4 行是框的中心与宽高。
+kind=auto 先用 photo，人太少再看 anime；指定 anime 时，它找到的不到两个人、photo 有把握找到更多就用 photo 的。两个模型输出格式相同：(1, 4 + 类别数, 8400)，前 4 行是框的中心与宽高。
 """
 
 from __future__ import annotations
@@ -70,6 +70,7 @@ def _session(kind: str):
 
 
 ANIME_SURE = 0.5   # 照片模型已经找到人时，插画模型的框要过这个分数才算数
+PHOTO_SURE = 0.5   # 反过来：指定了插画模型、它找到的不到两个人时，照片模型的框要过这个分数才算数
 
 # 只找到一个人时再细看一遍：两个人紧贴着（拥抱、接吻、一前一后），第二个人的框和第一个重叠多、分数低，平时会被去掉，
 # 然后整张图当一个人识别，肢体混成一个。放宽重叠，剩下的弱框里大小和第一个差不多的就算第二个人
@@ -178,6 +179,7 @@ def detect(rgb: np.ndarray, kind: str = "auto") -> dict:
     t0 = time.perf_counter()
     used = "photo" if kind == "auto" else kind
     people = _detect(rgb, used)
+    first = None   # 只找到这一个人，再细看有没有紧贴着的第二个
     if kind == "auto" and len(people) < 2 and available()["anime"]:
         # 照片模型在插画里常漏人：贴在一起的两个人只框出一个。插画模型很有把握地找到更多人时用它的
         # （47 张测试图：两人插画 1 → 2；真人单人照里它多框的都不到 0.5 分）
@@ -187,9 +189,17 @@ def detect(rgb: np.ndarray, kind: str = "auto") -> dict:
             used, people = "anime", drawn
         elif len(sure) > len(people):
             used, people = "anime", sure
+    elif kind == "anime" and len(people) < 2 and available()["photo"]:
+        # 选了插画又拿来认真人照：插画模型对真人双人照常只找到一个
+        real = _drop_twice([p for p in _detect(rgb, "photo") if p["score"] >= PHOTO_SURE])
+        if len(real) > len(people):
+            used, people = "photo", real
+        elif len(real) == 1:   # 都只找到一个：下面从照片模型的框起找第二个人（那套条件是按它的框定的，用插画模型的框会把一个人认成两个）
+            first = real[0]
     people = _drop_twice(people)
     if kind == "auto" and len(people) == 1:
-        if other := _second_person(rgb, people[0], [k for k in ("anime", "photo") if available()[k]]):
-            people.append(other)
+        first = people[0]
+    if first is not None and (other := _second_person(rgb, first, [k for k in ("anime", "photo") if available()[k]])):
+        people = [first, other]
     people.sort(key=lambda p: (p["bbox"][0] + p["bbox"][2]) / 2)
     return {"people": people, "kind": used, "elapsedMs": round((time.perf_counter() - t0) * 1000, 1)}

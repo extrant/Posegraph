@@ -373,12 +373,20 @@ $pyDir = Join-Path $Root "python"
 $py = Join-Path $pyDir "python.exe"
 $oldPy = $null
 if ((Test-Path $py) -and -not (Test-Path (Join-Path $pyDir "$pyTag.dll"))) {
-    # 换显卡类型要换 Python 版本（AMD 的 ROCm 版 PyTorch 只有 3.12）：整个 Python 环境重装，旧的先挪开，装好再删
-    Say ("        " + (L "这次要换成 Python $($pyInfo.version)：整个 Python 环境（依赖、PyTorch）会重新下载安装，权重、源码不动。" "Switching to Python $($pyInfo.version): the whole Python environment (packages, PyTorch) is reinstalled; weights and sources stay.")) "Yellow"
+    # 换显卡类型要换 Python 版本（AMD 的 ROCm 版 PyTorch 只有 3.12）：整个 Python 环境重装，旧的先挪开，装好再删。
+    # 上次换到一半没装完、现在又换回来：那时挪开的正是要的版本，直接挪回来，不用重新下载
+    $back = Get-ChildItem $Root -Directory -Filter "python.replaced-*" | Where-Object { Test-Path (Join-Path $_.FullName "$pyTag.dll") } |
+            Sort-Object Name -Descending | Select-Object -First 1
+    if ($back) {
+        Say ("        " + (L "这次要换回 Python $($pyInfo.version)：用上次换下来的那份环境，不用重新下载。" "Switching back to Python $($pyInfo.version): using the environment set aside earlier, no need to download it again.")) "Yellow"
+    } else {
+        Say ("        " + (L "这次要换成 Python $($pyInfo.version)：整个 Python 环境（依赖、PyTorch）会重新下载安装，权重、源码不动。" "Switching to Python $($pyInfo.version): the whole Python environment (packages, PyTorch) is reinstalled; weights and sources stay.")) "Yellow"
+    }
     $answer = (Ask ("        " + (L "继续？[Y/n]: " "Continue? [Y/n]: "))).Trim()
     if ($answer -match '^[nN]') { Quit 1 }
     $oldPy = Join-Path $Root ("python.replaced-" + (Get-Date -Format "yyyyMMddHHmmss"))
     Move-Item $pyDir $oldPy
+    if ($back) { Move-Item $back.FullName $pyDir }
 }
 if (-not (Test-Path (Join-Path $pyDir "Lib\os.pyc")) -and -not (Test-Path (Join-Path $pyDir "Lib\os.py"))) {
     New-Item -ItemType Directory -Force $Root | Out-Null
@@ -388,6 +396,10 @@ if (-not (Test-Path (Join-Path $pyDir "Lib\os.pyc")) -and -not (Test-Path (Join-
     $mirrors = @("https://registry.npmmirror.com/-/binary/python/$ver/$file", "https://mirrors.huaweicloud.com/python/$ver/$file")
     $urls = if ($Mode -eq "cn") { $mirrors + $official } else { @($official) + $mirrors }
     if (-not (Download $urls $zip $pyInfo.sha256)) {
+        if ($oldPy -and -not (Test-Path $pyDir)) {   # 还没动过别的：把原来的挪回去，后端照旧能用
+            Move-Item $oldPy $pyDir
+            Say ("        " + (L "已恢复原来的 Python，后端和之前一样能用。" "Restored the previous Python; the backend still works as before.")) "Yellow"
+        }
         Say ("        " + (L "Python 下载失败，换一种网络方式再试。" "Python download failed; try another network option.")) "Red"
         Quit 1
     }
@@ -411,8 +423,15 @@ $pyArgs = @((Join-Path $here "installer.py"), "--root", $Root, "--mode", $Mode, 
 if ($Mode -eq "proxy") { $pyArgs += @("--proxy", $Proxy) }
 & $py @pyArgs
 $code = $LASTEXITCODE
-if ($code -ne 0) { Quit $code }
-if ($oldPy) { Remove-Item $oldPy -Recurse -Force -ErrorAction SilentlyContinue }
+$setAside = @(Get-ChildItem $Root -Directory -Filter "python.replaced-*" -ErrorAction SilentlyContinue)
+if ($code -ne 0) {
+    if ($setAside) {
+        Say ("  " + (L "没装完。再运行一次会接着装；想换回原来的显卡类型，再运行一次选原来那种，会用回之前的环境，不用重新下载。" "Not finished. Run this again to continue, or run it again and pick the previous GPU type to go back without downloading everything.")) "Yellow"
+    }
+    Quit $code
+}
+# 装好了：换下来的旧环境（好几个 GB）删掉，包括以前没装完那几次留下的
+foreach ($dir in $setAside) { Remove-Item $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 Save-Settings
 
 # ---------------------------------------------------------------- 填进插件设置

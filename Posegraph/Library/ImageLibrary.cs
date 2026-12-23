@@ -58,8 +58,14 @@ public sealed record SavedLighting(Lighting.LightRig Rig, Lighting.RigTweaks Twe
 
 public sealed record SavedCorrection(string Preset, Backend.RetargetParams Params, DateTime SavedAt);
 
-/// <summary>合并模式里各人的修正：第 k 个是涂抹第 k 个图层的人，没存过的为 null。</summary>
-public sealed record SavedPeople(SavedCorrection?[] People);
+/// <summary>
+/// 合并模式里各人的修正：第 k 个是涂抹第 k 个图层的人，没存过的为 null。Recognized：存的涂抹识别过，结果在哪份识别缓存里
+/// （自动初稿是按检测框识别的，按涂抹算不出它的缓存键，重新打开时要靠这里记的）；没识别过或之后又改过涂抹为 null。
+/// </summary>
+public sealed record SavedPeople(SavedCorrection?[] People, SavedRecognition? Recognized = null);
+
+/// <summary>多人识别缓存的键，和会话里第 i 个人是涂抹的第几个图层。</summary>
+public sealed record SavedRecognition(string Key, int[] Layers);
 
 /// <summary>图库「表情」分类里一张图存的表情：选的是哪张脸（原图像素 x1,y1,x2,y2）和表情页的设置。不存换算出的骨骼（和角色种族有关，重新找脸只要零点几秒）。</summary>
 public sealed record SavedExpression(float[] Box, float Strength, Dictionary<string, float> Gains, List<string> Keep, bool Mirror, bool Symmetry,

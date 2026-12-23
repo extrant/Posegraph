@@ -81,7 +81,12 @@ public sealed partial class VideoWindow
     {
         var scale = ImGuiHelpers.GlobalScale;
         if (!ImGui.CollapsingHeader(Loc.T("时间轴修正") + (clip.Edits.Count > 0 ? Loc.F("（{0} 个关键帧）", clip.Edits.Count) : "") + "###timeline"))
+        {
+            if (clip.RawPath is null) return;
+            using var folded = ImRaii.Disabled(_editBusy || _rebuilding);
+            DrawBrioBanner(clip);   // 收着时也要看得到：没收进修正的改动，换一帧就没了
             return;
+        }
         if (clip.RawPath is null)
         {
             ImGui.TextDisabled(Loc.T("这个片段没有识别原始数据（旧版本识别的），不能修正；重新识别一次就可以"));

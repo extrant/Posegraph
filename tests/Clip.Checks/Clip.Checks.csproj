@@ -9,5 +9,7 @@
     <Compile Include="../../Posegraph/Video/Clip.cs" Link="Clip.cs" />
     <Compile Include="../../Posegraph/Video/ClipEdits.cs" Link="ClipEdits.cs" />
     <Compile Include="../../Posegraph/Video/ClipView.cs" Link="ClipView.cs" />
+    <Compile Include="../../Posegraph/Dance/DanceMotion.cs" Link="DanceMotion.cs" />
+    <Compile Include="../../Posegraph/Idle/IdleMath.cs" Link="IdleMath.cs" />
   </ItemGroup>
 </Project>

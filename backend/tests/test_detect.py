@@ -85,6 +85,18 @@ class DetectTests(unittest.TestCase):
             found = detect.detect(IMAGE)   # 多出来的那个没把握：还用照片模型的，弱框只当补上的第二个人
             self.assertEqual((found["kind"], [p["source"] for p in found["people"]]), ("photo", ["photo", "anime"]))
 
+    def test_illustration_mode_uses_the_photo_model_when_it_is_sure_of_more_people(self):
+        """找人方式选了插画，却拿来认真人双人照。"""
+        both = patch.object(detect, "available", return_value={"photo": True, "anime": True})
+        def found(photo, anime):
+            with both, self.sessions(FakeSession(photo), FakeSession(anime, classes=1)):
+                r = detect.detect(IMAGE, "anime")
+                return r["kind"], len(r["people"])
+        pair = [(200, 320, 100, 300, 0.7), (400, 320, 100, 300, 0.8)]
+        self.assertEqual(found(pair, [(300, 320, 300, 300, 0.9)]), ("photo", 2))
+        self.assertEqual(found([(300, 320, 200, 300, 0.9)], pair), ("anime", 2))   # 插画模型找到两个：不看照片模型
+        self.assertEqual(found([(300, 320, 200, 300, 0.9)], [(300, 320, 200, 300, 0.9)]), ("anime", 1))
+
     def test_auto_adds_a_close_second_person(self):
         both = patch.object(detect, "available", return_value={"photo": True, "anime": True})
         def count(photo, anime=()):

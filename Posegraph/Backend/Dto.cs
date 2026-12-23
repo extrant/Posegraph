@@ -63,7 +63,8 @@ public sealed record HumanInfo(float[] Bbox);
 
 /// <summary>FocalMm：照片的等效焦距（全画幅长边 36mm）；FocalSource：manual 手动指定、exif 照片自带、auto 深度模型估（旧版后端为 null）。</summary>
 public sealed record SessionInfo(string SessionId, string Name, int[] ImageSize, int InferenceMs, string? Device, HumanInfo[] Humans,
-                                 double? FocalMm = null, string? FocalSource = null);
+                                 double? FocalMm = null, string? FocalSource = null,
+                                 bool Outdated = false);   // 识别缓存是旧版后端存的，重新识别会更准
 
 /// <summary>合并模式：图里找到的一个人。Bbox 为原图像素 [x1, y1, x2, y2]；Source：photo（真人模型）/ anime（插画模型）。</summary>
 public sealed record DetectedPerson(float[] Bbox, float Score, string Source);
@@ -126,7 +127,7 @@ public sealed record PhotoLighting(bool Found, string Reason, bool Flat = false,
 public sealed record Stick(StickJoint[] Joints, Segment[] Mhr);
 
 public sealed record PoseWarning(string Bone, string Level, float Value, float Limit, string Message, string? Group, float? Suggest,
-    string? Kind = null,      // hidden：肢体被挡住、姿势是猜的；out：肢体不在画面里；tilt：可能没扶正；null：关节角度问题
+    string? Kind = null,      // hidden：肢体被挡住、姿势是猜的；out：肢体不在画面里；hand：胳膊看得见、手看不见；tilt：可能没扶正；null：关节角度问题
     float? Pitch = null);     // tilt：整体旋转的俯仰设成这么多度，躯干就回到竖直
 
 /// <summary>后端实际使用的骨架。Source：plugin（插件识别）/ guess（按骨长推断）/ default。</summary>

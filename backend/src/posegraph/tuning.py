@@ -180,16 +180,18 @@ TILT_HINT_DEG = (30.0, 70.0)   # 没找到地面时，躯干朝镜头方向倾�
 
 
 def hints(human: dict, rt: RetargetResult, params: RetargetParams, limbs: bool = True) -> list[dict]:
-    """照片本身看不出来、只能靠猜的地方（不是关节角度问题）。kind：hidden 肢体被挡住 / out 肢体不在画面里 / small 手太小 / tilt 可能没扶正。
+    """照片本身看不出来、只能靠猜的地方（不是关节角度问题）。kind：hidden 肢体被挡住 / out 肢体不在画面里 / hand 胳膊看得见、手看不见 /
+    small 手太小 / tilt 可能没扶正。
     tilt 带 pitch：把整体旋转的俯仰设成这么多度，躯干就回到竖直。level 为 note 的只是说明，界面不计数。"""
-    from .depth import HIDDEN, LIMBS, OUT_OF_FRAME
+    from .depth import HANDS, HIDDEN, LIMBS, OUT_OF_FRAME, SEEN
 
     out = []
     item = lambda bone, level, kind, message, value=0.0, pitch=None: {
         "bone": bone, "level": level, "value": value, "limit": 0, "message": message, "group": None, "suggest": None,
         "kind": kind, "pitch": pitch}
     state = human.get("limbs") if limbs else None
-    if state is not None and len(state) == len(LIMBS):
+    if state is not None and len(state) >= len(LIMBS):
+        state, hand_state = state[:len(LIMBS)], state[len(LIMBS):]   # 0.10.0 存的识别缓存里没有手
         label = {"l_arm": "左胳膊", "r_arm": "右胳膊", "l_leg": "左腿", "r_leg": "右腿"}
         bone = {"l_arm": "j_ude_b_l", "r_arm": "j_ude_b_r", "l_leg": "j_asi_c_l", "r_leg": "j_asi_c_r"}
         for name, s in zip(LIMBS, state):
@@ -198,7 +200,11 @@ def hints(human: dict, rt: RetargetResult, params: RetargetParams, limbs: bool =
         away = [n for n, s in zip(LIMBS, state) if s == OUT_OF_FRAME]
         if away:
             out.append(item(bone[away[0]], "note", "out", tr("不在画面里、姿势是猜的：{limbs}", limbs=tr("、").join(tr(label[n]) for n in away))))
-        seen = [n for n, s in zip(LIMBS[:2], state[:2]) if s not in (HIDDEN, OUT_OF_FRAME)]
+        blind = {n[0] for n, s in zip(HANDS, hand_state) if s != SEEN}
+        if blind:
+            where = tr("两只手") if len(blind) == 2 else tr("左手") if "l" in blind else tr("右手")
+            out.append(item(f"j_te_{min(blind)}", "note", "hand", tr("{hand}在照片里看不见，手的位置是猜的，可能跑到身体前面或后面", hand=where)))
+        seen = [n for n, s in zip(LIMBS[:2], state[:2]) if s not in (HIDDEN, OUT_OF_FRAME) and n[0] not in blind]
         pixels = _hand_pixels(human) if seen else {}
         if seen and max(pixels[n[0]] for n in seen) < SMALL_HAND_PX:
             out.append(item(f"j_te_{seen[0][0]}", "note", "small", tr("手在照片里太小，手的朝向可能不准。有更大的原图就换原图")))
